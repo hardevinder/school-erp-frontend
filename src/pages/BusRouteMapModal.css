@@ -16,3 +16,35 @@
 .bus-stop-info div { margin-top: 3px; font-size: .84rem; }
 .bus-stop-info div span:first-child { font-weight: 600; color: var(--edb-text); }
 @media (max-width: 600px) { .bus-route-backdrop { padding: 0; } .bus-route-dialog { width: 100vw; height: 100vh; border-radius: 0; } .bus-route-distance { margin-left: 0; } }
+
+/* Mobile route map: full usable viewport with touch-friendly controls. */
+@media (max-width: 767.98px) {
+  .bus-route-backdrop { padding: 0; z-index: 1090; }
+  .bus-route-dialog { width: 100%; max-width: none; height: 100vh; height: 100dvh; max-height: none; border-radius: 0; }
+  .bus-route-dialog > header { padding: 11px 14px; gap: 12px; }
+  .bus-route-dialog > header h4 { font-size: 1.08rem; line-height: 1.35; }
+  .bus-route-dialog > header .btn-close { flex-shrink: 0; padding: 10px; }
+  .bus-route-toolbar { padding: 10px 12px; gap: 8px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
+  .bus-route-toolbar .btn-group { width: 100%; }
+  .bus-route-toolbar .btn { min-height: 42px; }
+  .bus-route-toolbar input[type="date"] { width: 100%; min-width: 0; min-height: 42px; font-size: 16px; }
+  .bus-route-stat { font-size: .8rem; }
+  .bus-route-distance { justify-self: end; margin: 0; padding: 6px 10px; font-size: .82rem; }
+  .bus-route-map { min-height: 0; flex: 1 1 auto; }
+  .bus-route-dialog > .alert { margin: 8px 12px 0 !important; padding: 8px; font-size: .82rem; max-height: 20dvh; overflow: auto; }
+  .bus-route-dialog > footer { padding: 9px 12px max(9px, env(safe-area-inset-bottom)); gap: 8px; font-size: .75rem; }
+  .bus-route-dialog > footer .btn { min-height: 40px; flex-shrink: 0; }
+  .bus-route-loading { width: min(90vw, 310px); text-align: center; z-index: 2; font-size: .82rem; }
+  .bus-stop-info { min-width: 170px; max-width: 240px; }
+}
+.bus-route-passenger-filter { width: auto; min-height: 42px; }
+.bus-route-passengers { flex-shrink: 0; padding: 0 18px 10px; border-bottom: 1px solid var(--edb-border); font-size: .85rem; }
+.bus-route-passengers summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
+.bus-route-passenger-list { max-height: 160px; overflow: auto; display: grid; gap: 10px; }
+.bus-route-passenger-list > div { display: grid; gap: 3px; padding: 8px; border: 1px solid var(--edb-border); border-radius: 8px; overflow-wrap: anywhere; }
+.bus-route-passenger-list small { color: var(--edb-muted-text); }
+@media (max-width: 767.98px) {
+  .bus-route-passenger-filter { width: 100%; min-width: 0; font-size: 16px; }
+  .bus-route-passengers { padding-inline: 12px; }
+  .bus-route-passenger-list { max-height: 20dvh; }
+}

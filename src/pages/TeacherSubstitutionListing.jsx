@@ -86,6 +86,11 @@ const TeacherSubstitutionListing = () => {
     return matchDate && matchRegular && matchClass && matchPeriod && matchSubject;
   });
 
+  const acknowledge = async (id) => {
+    try { await api.post(`/substitutions/${id}/acknowledge`); await fetchSubstitutions(); }
+    catch (e) { Swal.fire('Could not acknowledge', e.response?.data?.error || 'Please retry.', 'error'); }
+  };
+
   return (
     <div className="container mt-4">
       <h1 className="mb-4">My Covered Substitutions</h1>
@@ -155,7 +160,7 @@ const TeacherSubstitutionListing = () => {
               <th>Covered To</th>
               <th>Class</th>
               <th>Period</th>
-              <th>Subject</th>
+              <th>Subject</th><th>Acknowledgement</th>
             </tr>
           </thead>
           <tbody>
@@ -167,12 +172,12 @@ const TeacherSubstitutionListing = () => {
                   <td>{s.OriginalTeacher?.name}</td>
                   <td>{s.Class ? s.Class.class_name : s.classId}</td>
                   <td>{s.Period ? s.Period.period_name : s.periodId}</td>
-                  <td>{s.Subject?.name}</td>
+                  <td>{s.Subject?.name}</td><td>{s.acknowledgedAt ? `Acknowledged ${new Date(s.acknowledgedAt).toLocaleString()}` : <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => acknowledge(s.id)}>Acknowledge</button>}</td>
                 </tr>
               ))
             ) : (
               <tr>
-                <td colSpan="6" className="text-center">
+                <td colSpan="7" className="text-center">
                   No Substitutions Found
                 </td>
               </tr>

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import api from "../api";
+import { currentRoutePassengers } from "./currentRoutePassengers";
 import "./BusRouteMapModal.css";
 
 const API_KEY = String(process.env.REACT_APP_GOOGLE_MAPS_API_KEY || "").trim();
@@ -44,11 +45,12 @@ const uniqueStops = (stops) => {
   const grouped = new Map();
   stops.forEach((stop) => {
     const key = `${Number(stop.latitude).toFixed(6)},${Number(stop.longitude).toFixed(6)}`;
-    if (!grouped.has(key)) grouped.set(key, { ...stop, passengers: 0, passengerTypes: new Set(), personIds: [] });
+    if (!grouped.has(key)) grouped.set(key, { ...stop, passengers: 0, passengerTypes: new Set(), personIds: [], personNames: [] });
     const item = grouped.get(key);
     item.passengers += 1;
     item.passengerTypes.add(stop.person_type);
     item.personIds.push(stop.person_id);
+    item.personNames.push(`${stop.person_name || `ID ${stop.person_id}`} (${stop.person_type})`);
   });
   return [...grouped.values()].map((stop) => ({
     ...stop,
@@ -79,6 +81,7 @@ const stopInfoContent = (stop, index) => {
     ["Address", stop.address || "Not provided"],
     ["Route", stop.route?.route_name || "Not assigned"],
     ["Passengers", `${stop.passengers} (${stop.passengerTypes.join(" / ")})`],
+    ["Names", stop.personNames.join(", ")],
     ["Coordinates", `${Number(stop.latitude).toFixed(7)}, ${Number(stop.longitude).toFixed(7)}`],
   ];
   rows.forEach(([label, value]) => {
@@ -158,6 +161,7 @@ export default function BusRouteMapModal({ bus, onClose }) {
   const overlays = useRef([]);
   const [date, setDate] = useState(today());
   const [tripType, setTripType] = useState("pickup");
+  const [passengerType, setPassengerType] = useState("all");
   const [plan, setPlan] = useState(null);
   const [loading, setLoading] = useState(true);
   const [mapLoading, setMapLoading] = useState(false);
@@ -181,7 +185,10 @@ export default function BusRouteMapModal({ bus, onClose }) {
   useEffect(() => { loadPlan(); }, [loadPlan]);
   useEffect(() => () => overlays.current.forEach((item) => item.setMap?.(null)), []);
 
-  const stops = useMemo(() => plan?.[tripType]?.stops || [], [plan, tripType]);
+  const allStops = useMemo(() => currentRoutePassengers(plan?.[tripType]?.stops || []), [plan, tripType]);
+  const stops = useMemo(() => allStops.filter((stop) => passengerType === "all" || stop.person_type === passengerType), [allStops, passengerType]);
+  const studentCount = allStops.filter((stop) => stop.person_type === "student").length;
+  const employeeCount = allStops.filter((stop) => stop.person_type === "employee").length;
 
   useEffect(() => {
     if (!plan || loading || !mapNode.current) return;
@@ -196,7 +203,7 @@ export default function BusRouteMapModal({ bus, onClose }) {
         const google = await loadMaps();
         if (cancelled) return;
         if (!plan.school) throw new Error("Add the school's latitude and longitude in School Settings first.");
-        if (!stops.length) throw new Error(`No ${tripType} assignments with map coordinates exist for this bus.`);
+        if (!stops.length) throw new Error(`No ${tripType} assignments with map coordinates match this passenger filter.`);
 
         const schoolPoint = point(plan.school);
         const ordered = orderStops(stops, plan.school, tripType);
@@ -294,9 +301,26 @@ export default function BusRouteMapModal({ bus, onClose }) {
             <button className={`btn btn-sm ${tripType === "drop" ? "btn-danger" : "btn-outline-danger"}`} onClick={() => setTripType("drop")}>Drop</button>
           </div>
           <input type="date" className="form-control form-control-sm" value={date} onChange={(event) => setDate(event.target.value)} />
-          <span className="bus-route-stat"><b>{uniqueStops(stops).length}</b> stops · <b>{stops.length}</b> passengers</span>
+          <select className="form-select form-select-sm bus-route-passenger-filter" aria-label="Passenger type" value={passengerType} onChange={(event) => setPassengerType(event.target.value)}>
+            <option value="all">All passengers ({allStops.length})</option>
+            <option value="student">Students ({studentCount})</option>
+            <option value="employee">Employees ({employeeCount})</option>
+          </select>
+          <button className="btn btn-sm btn-outline-secondary" onClick={loadPlan} disabled={loading || mapLoading}>Refresh</button>
+          <span className="bus-route-stat"><b>{uniqueStops(stops).length}</b> stops · <b>{stops.filter(stop => stop.person_type === "student").length}</b> students · <b>{stops.filter(stop => stop.person_type === "employee").length}</b> employees</span>
           <span className="bus-route-distance">{kilometres == null ? "—" : `${kilometres.toFixed(1)} km${error ? " est." : ""}`}</span>
         </div>
+        <details className="bus-route-passengers">
+          <summary>View mapped passengers ({stops.length})</summary>
+          <div className="bus-route-passenger-list">
+            {stops.map((stop) => <div key={`${stop.person_type}-${stop.person_id}-${stop.assignment_id}`}>
+              <strong>{stop.person_name || `ID ${stop.person_id}`} <small>· {stop.person_type}</small></strong>
+              <span>{stop.address || stop.stop || "Address not provided"}</span>
+              <small>Passenger #{stop.person_id} · Assignment #{stop.assignment_id} · {Number(stop.latitude).toFixed(6)}, {Number(stop.longitude).toFixed(6)}</small>
+            </div>)}
+            {!stops.length && <p>No mapped passengers for this selection.</p>}
+          </div>
+        </details>
         {error && <div className="alert alert-warning m-3 mb-0">{error}</div>}
         <div className="bus-route-map" ref={mapNode} />
         {(loading || mapLoading) && <div className="bus-route-loading"><span className="spinner-border spinner-border-sm" /> Calculating road route…</div>}
