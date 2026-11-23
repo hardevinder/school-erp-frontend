@@ -143,15 +143,22 @@ const getInitialSelectedDate = () => {
   return stored;
 };
 
-const targetFor = (records, teacherId, date, periodId) => {
-  const rec = records?.[0];
+// A period can contain more than one class. Store each class/section separately.
+const cellKeyFor = (day, periodId, classId, sectionId) =>
+  `${day}_${Number(periodId)}_${Number(classId)}_${Number(sectionId)}`;
+
+const targetForRecord = (rec, teacherId, date, periodId) => {
   if (!rec) return null;
   const slot = ['', '_2', '_3', '_4', '_5'].find(key => Number(rec[`teacherId${key}`]) === Number(teacherId));
+  if (slot === undefined) return null;
   return { date, periodId, classId: rec.classId ?? rec.Class?.id,
     sectionId: rec.sectionId ?? rec.Section?.id,
-    subjectId: slot !== undefined ? rec[`subjectId${slot}`] : (rec.subjectId ?? rec.Subject?.id),
-    original_teacherId: teacherId, published: true };
+    subjectId: rec[`subjectId${slot}`], original_teacherId: teacherId, published: true };
 };
+
+const targetsFor = (records, teacherId, date, periodId) =>
+  (records || []).map(rec => targetForRecord(rec, teacherId, date, periodId)).filter(Boolean);
+
 const POLICY_LABELS = { maxDailyPeriods: 'Maximum periods per day', maxDailySubstitutions: 'Maximum cover periods per day', maxConsecutivePeriods: 'Maximum consecutive periods', minFreePeriods: 'Minimum free periods', fairnessDays: 'Fairness lookback (days)' };
 
 const TeacherTimetableView = () => {
@@ -169,6 +176,7 @@ const TeacherTimetableView = () => {
 
   const [selectedDay, setSelectedDay] = useState(null); // canonical day
   const [selectedPeriod, setSelectedPeriod] = useState(null); // number
+  const [selectedClassKey, setSelectedClassKey] = useState(null);
 
   // Teacher may be present but temporarily unavailable for selected periods.
   const [arrangementReason, setArrangementReason] = useState('ABSENT');
@@ -346,6 +354,7 @@ const TeacherTimetableView = () => {
     setOriginalSubs({});
     setSelectedDay(null);
     setSelectedPeriod(null);
+    setSelectedClassKey(null);
     setActiveArrangement(null);
     setArrangementReason('ABSENT');
     setArrangementNote('');
@@ -526,7 +535,7 @@ const TeacherTimetableView = () => {
           if (otid === selectedTeacher.userId) {
             const dayKey = normalizeDay(sub?.day);
             const pid = toNum(sub?.periodId);
-            if (dayKey && pid != null) subsMap[`${dayKey}_${pid}`] = sub;
+            if (dayKey && pid != null) subsMap[cellKeyFor(dayKey, pid, sub.classId, sub.sectionId)] = sub;
           }
         });
         if (cancelled) return;
@@ -546,8 +555,9 @@ const TeacherTimetableView = () => {
   const pendingDeleteIds = useMemo(() => Object.keys(originalSubs).filter(key => !substitutions[key]).map(key => originalSubs[key].id), [originalSubs, substitutions]);
 
   const draftAssignments = useMemo(() => Object.entries(substitutions).map(([key, teacher]) => {
-    const [day, pid] = key.split('_');
-    const target = targetFor(grid[day]?.[Number(pid)], selectedTeacher?.userId, selectedDate, Number(pid));
+    const [day, pid, classId, sectionId] = key.split('_');
+    const target = targetsFor(grid[day]?.[Number(pid)], selectedTeacher?.userId, selectedDate, Number(pid))
+      .find(t => Number(t.classId) === Number(classId) && Number(t.sectionId) === Number(sectionId));
     return target && day === weekdayOfSelectedDate ? { ...target, teacherId: getSubTeacherId(teacher) } : null;
   }).filter(Boolean), [substitutions, grid, selectedTeacher, selectedDate, weekdayOfSelectedDate]);
 
@@ -563,7 +573,8 @@ const TeacherTimetableView = () => {
   useEffect(() => {
     let cancelled = false;
     setAvailableTeachersWithWorkload([]); setExcludedTeachers([]); setRecommendationError('');
-    const target = targetFor(grid[selectedDay]?.[selectedPeriod], selectedTeacher?.userId, selectedDate, selectedPeriod);
+    const target = targetsFor(grid[selectedDay]?.[selectedPeriod], selectedTeacher?.userId, selectedDate, selectedPeriod)
+      .find(t => cellKeyFor(selectedDay, selectedPeriod, t.classId, t.sectionId) === selectedClassKey);
     if (!target || selectedDay !== weekdayOfSelectedDate || substitutionsLoading || assignmentLoadError) { setRecommendationsLoading(false); return; }
     setRecommendationsLoading(true);
     (async () => {
@@ -578,7 +589,7 @@ const TeacherTimetableView = () => {
       finally { if (!cancelled) setRecommendationsLoading(false); }
     })();
     return () => { cancelled = true; };
-  }, [selectedDay, selectedPeriod, selectedDate, selectedTeacher, weekdayOfSelectedDate, authHeaders, grid, draftAssignments, policyVersion, substitutionsLoading, assignmentLoadError, pendingDeleteIds]);
+  }, [selectedDay, selectedPeriod, selectedClassKey, selectedDate, selectedTeacher, weekdayOfSelectedDate, authHeaders, grid, draftAssignments, policyVersion, substitutionsLoading, assignmentLoadError, pendingDeleteIds]);
 
   const filteredTeachers = useMemo(() => {
     const q = teacherSearch.trim().toLowerCase();
@@ -598,14 +609,12 @@ const TeacherTimetableView = () => {
 
   const recommendedTeacher = availableTeachersWithWorkload[0] || null;
 
-  const currentCellKey =
-    selectedDay && selectedPeriod != null
-      ? `${selectedDay}_${selectedPeriod}`
-      : null;
+  const currentCellKey = selectedClassKey;
 
   const currentCellSubstitution = currentCellKey
     ? substitutions[currentCellKey]
     : null;
+  const currentCellPendingRemoval = Boolean(currentCellKey && originalSubs[currentCellKey] && !currentCellSubstitution);
 
   const selectedCellRecords = useMemo(() => {
     if (!selectedDay || selectedPeriod == null) return [];
@@ -649,7 +658,8 @@ const TeacherTimetableView = () => {
       Swal.fire('No cell selected', 'Please click on a scheduled class first.', 'warning');
       return;
     }
-    const key = `${selectedDay}_${selectedPeriod}`;
+    const key = currentCellKey;
+    if (!key) { Swal.fire('No class selected', 'Choose the class to cover.', 'warning'); return; }
     const teacherToStore = {
       ...teacher,
       teacherId: teacher.id, // USER id
@@ -667,18 +677,33 @@ const TeacherTimetableView = () => {
   };
 
   const removeSubstitution = async (cellKey) => {
-    if (working || substitutionsLoading || assignmentLoadError) return;
+    if (!cellKey || working || substitutionsLoading || assignmentLoadError || !substitutions[cellKey]) return;
+    const isSaved = Boolean(originalSubs[cellKey]?.id);
+    if (isSaved) {
+      const result = await Swal.fire({
+        title: 'Remove this substitution?',
+        text: 'This will mark the assignment for cancellation. Save the change to notify the assigned teacher.',
+        icon: 'warning', showCancelButton: true,
+        confirmButtonText: 'Remove assignment', cancelButtonText: 'Keep assignment',
+        confirmButtonColor: '#9e2633',
+      });
+      if (!result.isConfirmed) return;
+    }
+    // Only stage deletion here. The backend will cancel a saved assignment on Save.
     setSubstitutions(prev => { const next = { ...prev }; delete next[cellKey]; return next; });
   };
 
   const saveChanges = async (currentOnly = false) => {
     if (working || substitutionsLoading || assignmentLoadError) return;
-    const keys = currentOnly ? [currentCellKey] : Object.keys(substitutions).filter(key =>
+    const keys = (currentOnly ? [currentCellKey] : Object.keys(substitutions)).filter(key =>
       String(getSubTeacherId(substitutions[key]) ?? '') !== String(getSubTeacherId(originalSubs[key]) ?? ''));
-    const deleteKeys = currentOnly ? [] : Object.keys(originalSubs).filter(key => !substitutions[key]);
+    // Save Current Cell must also support cancellation of an existing assignment.
+    const deleteKeys = (currentOnly ? [currentCellKey] : Object.keys(originalSubs))
+      .filter(key => key && originalSubs[key]?.id && !substitutions[key]);
     const assignments = keys.filter(key => substitutions[key]).map(key => {
-      const [day, pid] = key.split('_');
-      const target = targetFor(grid[day]?.[Number(pid)], selectedTeacher?.userId, selectedDate, Number(pid));
+      const [day, pid, classId, sectionId] = key.split('_');
+      const target = targetsFor(grid[day]?.[Number(pid)], selectedTeacher?.userId, selectedDate, Number(pid))
+        .find(t => Number(t.classId) === Number(classId) && Number(t.sectionId) === Number(sectionId));
       return target ? { ...target, teacherId: getSubTeacherId(substitutions[key]) } : null;
     }).filter(Boolean);
     if (!assignments.length && !deleteKeys.length) return;
@@ -693,7 +718,7 @@ const TeacherTimetableView = () => {
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not save substitutions.');
       const saved = {};
-      (data.items || []).forEach(row => { saved[`${normalizeDay(row.day)}_${row.periodId}`] = { ...row, Teacher: { id: row.teacherId, name: teachers.find(t => Number(t.userId) === Number(row.teacherId))?.name || 'Teacher' } }; });
+      (data.items || []).forEach(row => { saved[cellKeyFor(normalizeDay(row.day), row.periodId, row.classId, row.sectionId)] = { ...row, Teacher: { id: row.teacherId, name: teachers.find(t => Number(t.userId) === Number(row.teacherId))?.name || 'Teacher' } }; });
       setSubstitutions(prev => ({ ...prev, ...saved }));
       setOriginalSubs(prev => { const next = { ...prev, ...saved }; deleteKeys.forEach(key => delete next[key]); return next; });
       setPolicyVersion(v => v + 1);
@@ -713,7 +738,7 @@ const TeacherTimetableView = () => {
         body: JSON.stringify({ date: selectedDate, original_teacherId: selectedTeacher.userId, periodIds, drafts: draftAssignments, deleteIds: pendingDeleteIds }) });
       const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Could not suggest cover.');
       const draft = {};
-      data.assignments.forEach(row => { draft[`${normalizeDay(row.day)}_${row.periodId}`] = row; });
+      data.assignments.forEach(row => { draft[cellKeyFor(normalizeDay(row.day), row.periodId, row.classId, row.sectionId)] = row; });
       setSubstitutions(prev => ({ ...prev, ...draft })); setUnresolved(data.unresolved || []);
       Swal.fire('Draft ready', `${data.assignments.length} suggested assignments. ${data.unresolved.length} periods need attention. Review the timetable, then save.`, 'info');
     } catch (e) { Swal.fire('Suggestions unavailable', e.message, 'error'); }
@@ -763,6 +788,8 @@ const TeacherTimetableView = () => {
 
     setSelectedDay(dayKey);
     setSelectedPeriod(pid);
+    const first = targetsFor(records, selectedTeacher?.userId, newDate || selectedDate, pid)[0];
+    setSelectedClassKey(first ? cellKeyFor(dayKey, pid, first.classId, first.sectionId) : null);
     if (arrangementScope === 'SELECTED_PERIODS') {
       setAffectedPeriodIds((prev) => (prev.includes(pid) ? prev : [...prev, pid]));
     }
@@ -775,6 +802,7 @@ const TeacherTimetableView = () => {
     setSelectedDate(formatDate(next));
     setSelectedDay(null);
     setSelectedPeriod(null);
+    setSelectedClassKey(null);
   };
 
   const goToday = () => {
@@ -782,6 +810,7 @@ const TeacherTimetableView = () => {
     setSelectedDate(todayStr);
     setSelectedDay(null);
     setSelectedPeriod(null);
+    setSelectedClassKey(null);
   };
 
   /* ===================== UI ===================== */
@@ -1247,6 +1276,7 @@ const TeacherTimetableView = () => {
                   setSelectedDate(v);
                   setSelectedDay(null);
                   setSelectedPeriod(null);
+                  setSelectedClassKey(null);
                 }}
               />
             </div>
@@ -1379,8 +1409,9 @@ const TeacherTimetableView = () => {
                     {periods.map((p) => {
                       const dayKey = weekdayOfSelectedDate;
                       const records = dayKey ? (grid[dayKey]?.[p.id] || []) : [];
-                      const key = dayKey ? `${dayKey}_${p.id}` : '';
-                      const sub = key ? substitutions[key] : null;
+                      const covers = dayKey ? targetsFor(records, selectedTeacher?.userId, selectedDate, p.id)
+                        .map(t => substitutions[cellKeyFor(dayKey, p.id, t.classId, t.sectionId)]).filter(Boolean) : [];
+                      const sub = covers[0];
                       const selected = selectedDay === dayKey && selectedPeriod === p.id;
                       const holiday = dayKey ? holidayByDate[weekDates[dayKey]] : null;
                       const disabled = !dayKey || Boolean(holiday) || !records.length;
@@ -1409,7 +1440,7 @@ const TeacherTimetableView = () => {
                                   <div className="small text-muted">{safeGetSubjectName(rec)}</div>
                                 </div>
                               ))}
-                              {sub && <div className="ttv-assigned-teacher mt-2"><i className="bi bi-person-check-fill"></i> {getSubTeacherName(sub)}</div>}
+                              {covers.map((cover, idx) => <div key={idx} className="ttv-assigned-teacher mt-2"><i className="bi bi-person-check-fill"></i> {getSubTeacherName(cover)}</div>)}
                             </div>
                           ) : (
                             <div className="ttv-period-empty">Free period</div>
@@ -1458,10 +1489,12 @@ const TeacherTimetableView = () => {
                               </td>
                             ) : (
                               periods.map((p) => {
-                                const cellKey = `${dayKey}_${p.id}`;
                                 const isSelected = dayKey === selectedDay && p.id === selectedPeriod;
-                                const hasSub = Boolean(substitutions[cellKey]);
                                 const records = grid[dayKey]?.[p.id] || [];
+                                const covers = targetsFor(records, selectedTeacher?.userId, weekDates[dayKey], p.id)
+                                  .map(t => ({ key: cellKeyFor(dayKey, p.id, t.classId, t.sectionId), target: t }))
+                                  .filter(({ key }) => Boolean(substitutions[key]));
+                                const hasSub = covers.length > 0;
 
                                 return (
                                   <td
@@ -1484,19 +1517,14 @@ const TeacherTimetableView = () => {
                                       </div>
                                     )}
 
-                                    {hasSub && (
-                                      <div
-                                        className="ttv-sub-badge"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          removeSubstitution(cellKey);
-                                        }}
-                                        title="Click to remove substitution"
-                                      >
-                                        <span>{getSubTeacherName(substitutions[cellKey])}</span>
+                                    {covers.map(({ key, target }) => (
+                                      <div key={key} className="ttv-sub-badge"
+                                        onClick={(e) => { e.stopPropagation(); removeSubstitution(key); }}
+                                        title="Click to remove this class substitution">
+                                        <span>Class {target.classId}: {getSubTeacherName(substitutions[key])}</span>
                                         <strong>×</strong>
                                       </div>
-                                    )}
+                                    ))}
                                   </td>
                                 );
                               })
@@ -1553,14 +1581,24 @@ const TeacherTimetableView = () => {
                     </div>
 
                     {selectedCellRecords.length ? (
-                      selectedCellRecords.map((rec, idx) => (
-                        <div key={idx} className="p-3 rounded-4 mb-2" style={{ background: "var(--edb-surface)", border: "1px solid var(--edb-border)" }}>
+                      selectedCellRecords.map((rec, idx) => {
+                        const target = targetForRecord(rec, selectedTeacher?.userId, selectedDate, selectedPeriod);
+                        if (!target) return null;
+                        const key = cellKeyFor(selectedDay, selectedPeriod, target.classId, target.sectionId);
+                        return (
+                        <div key={key} role="button" tabIndex={0}
+                          onClick={() => setSelectedClassKey(key)}
+                          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedClassKey(key); } }}
+                          aria-pressed={currentCellKey === key}
+                          className="p-3 rounded-4 mb-2" style={{ cursor: 'pointer', background: "var(--edb-surface)", border: currentCellKey === key ? '2px solid var(--bs-primary)' : '1px solid var(--edb-border)' }}>
+                          <div className="small fw-semibold text-primary">{currentCellKey === key ? 'Selected for substitution' : 'Click to select this class'}</div>
                           <div className="small text-muted">Class</div>
                           <div className="fw-bold text-dark">{safeGetClassName(rec) || '—'}</div>
                           <div className="small text-muted mt-2">Subject</div>
                           <div className="fw-semibold text-dark">{safeGetSubjectName(rec)}</div>
                         </div>
-                      ))
+                        );
+                      })
                     ) : (
                       <div className="ttv-empty-state">No class record found.</div>
                     )}
@@ -1570,6 +1608,21 @@ const TeacherTimetableView = () => {
                         <div className="small text-muted">Assigned Substitute</div>
                         <div className="fw-bold">{getSubTeacherName(currentCellSubstitution)}</div>
                         <div className="small">{currentCellSubstitution.acknowledgedAt ? `Acknowledged ${new Date(currentCellSubstitution.acknowledgedAt).toLocaleString()}` : currentCellSubstitution.createdAt ? 'Awaiting teacher acknowledgement' : 'Draft — save to notify the teacher'}</div>
+                        <button type="button" className="btn btn-sm btn-outline-danger mt-2"
+                          disabled={working || substitutionsLoading || Boolean(assignmentLoadError)}
+                          onClick={() => removeSubstitution(currentCellKey)}>
+                          Remove Assignment
+                        </button>
+                      </div>
+                    )}
+                    {currentCellPendingRemoval && (
+                      <div className="alert alert-warning py-2 px-3 mt-3 mb-0">
+                        <div className="fw-bold">Removal pending</div>
+                        <div className="small">Save Current Cell or Save All Changes to cancel this assignment.</div>
+                        <button type="button" className="btn btn-sm btn-outline-secondary mt-2"
+                          disabled={working} onClick={() => setSubstitutions(prev => ({ ...prev, [currentCellKey]: originalSubs[currentCellKey] }))}>
+                          Undo Removal
+                        </button>
                       </div>
                     )}
                   </>
@@ -1589,16 +1642,34 @@ const TeacherTimetableView = () => {
                     <div className="small text-muted">Smart match • subject/class fit • workload</div>
                   </div>
                   {selectedDay && selectedPeriod != null && (
-                    <span className="ttv-badge-soft ttv-badge-green">{availableTeachersWithWorkload.length}</span>
+                    <span className="ttv-badge-soft ttv-badge-green" aria-label={recommendationsLoading ? 'Loading available teachers' : `${availableTeachersWithWorkload.length} available teachers`}>
+                      {recommendationsLoading ? '…' : availableTeachersWithWorkload.length}
+                    </span>
                   )}
                 </div>
               </div>
 
               <div className="ttv-panel-body">
-                {recommendationsLoading && <div role="status">Checking availability and workload…</div>}
-                {recommendationError && <div className="alert alert-warning" role="alert">{recommendationError} <button type="button" className="btn btn-sm btn-outline-dark" onClick={() => setPolicyVersion(v => v + 1)}>Retry</button></div>}
-                {excludedTeachers.length > 0 && <details className="mb-3"><summary>Why {excludedTeachers.length} teachers are excluded</summary>{excludedTeachers.map(t => <div key={t.id} className="small">{t.name}: {t.reason}</div>)}</details>}
-                {selectedDay && selectedPeriod != null && availableTeachersWithWorkload.length > 0 && (
+                {recommendationsLoading && (
+                  <div role="status" aria-live="polite" aria-busy="true" className="mb-3">
+                    <div className="d-flex align-items-center gap-2 rounded border p-3 mb-2" style={{ background: '#fff8f8', borderColor: '#edd4d4' }}>
+                      <span className="spinner-border spinner-border-sm text-danger" aria-hidden="true" />
+                      <div>
+                        <div className="fw-semibold">Finding available teachers…</div>
+                        <div className="small text-muted">Checking timetable conflicts, subject match and workload.</div>
+                      </div>
+                    </div>
+                    {[1, 2, 3].map((item) => (
+                      <div className="rounded border p-3 mb-2 placeholder-glow" key={`teacher-loading-${item}`} aria-hidden="true">
+                        <span className="placeholder col-6 mb-2" style={{ display: 'block' }} />
+                        <span className="placeholder col-10" style={{ display: 'block' }} />
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {!recommendationsLoading && recommendationError && <div className="alert alert-warning" role="alert">{recommendationError} <button type="button" className="btn btn-sm btn-outline-dark" onClick={() => setPolicyVersion(v => v + 1)}>Retry</button></div>}
+                {!recommendationsLoading && excludedTeachers.length > 0 && <details className="mb-3"><summary>Why {excludedTeachers.length} teachers are excluded</summary>{excludedTeachers.map(t => <div key={t.id} className="small">{t.name}: {t.reason}</div>)}</details>}
+                {!recommendationsLoading && selectedDay && selectedPeriod != null && availableTeachersWithWorkload.length > 0 && (
                   <>
                     <button type="button" className="btn btn-primary w-100 mb-2" onClick={useRecommendedTeacher}>
                       <i className="bi bi-stars me-2"></i>Use Smart Pick: {recommendedTeacher?.name}
@@ -1612,7 +1683,7 @@ const TeacherTimetableView = () => {
                     />
                   </>
                 )}
-                <div className="ttv-custom-scrollbar" style={{ maxHeight: 390, overflowY: 'auto' }}>
+                {!recommendationsLoading && <div className="ttv-custom-scrollbar" style={{ maxHeight: 390, overflowY: 'auto' }}>
                 {selectedDay && selectedPeriod != null ? (
                   filteredAvailableTeachers.length ? (
                     <div className="d-flex flex-column gap-2">
@@ -1661,7 +1732,7 @@ const TeacherTimetableView = () => {
                     Choose a class period first. Available teachers will appear here.
                   </div>
                 )}
-                </div>
+                </div>}
               </div>
             </div>
           </div>
@@ -1700,6 +1771,7 @@ const TeacherTimetableView = () => {
                 onClick={() => {
                   setSelectedDay(null);
                   setSelectedPeriod(null);
+                  setSelectedClassKey(null);
                 }}
                 disabled={!selectedDay && selectedPeriod == null}
               >
@@ -1708,16 +1780,18 @@ const TeacherTimetableView = () => {
               <button
                 className="btn btn-success"
                 onClick={handleSubmitSubstitutions}
-                disabled={working || substitutionsLoading || Boolean(assignmentLoadError) || !currentCellKey || !substitutions[currentCellKey]}
+                disabled={working || substitutionsLoading || Boolean(assignmentLoadError) || !currentCellKey || (!substitutions[currentCellKey] && !currentCellPendingRemoval)}
                 title={
                   !currentCellKey
                     ? 'Select a cell first'
+                    : currentCellPendingRemoval
+                    ? 'Save cancellation of this assignment'
                     : !substitutions[currentCellKey]
                     ? 'Pick a substitute teacher'
-                    : 'Submit current cell'
+                    : 'Save this class substitution'
                 }
               >
-                Save Current Cell
+                {currentCellPendingRemoval ? 'Save Removal' : 'Save Current Cell'}
               </button>
               <button
                 className="btn btn-primary"

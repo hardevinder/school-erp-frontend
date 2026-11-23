@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import ReactMarkdown from "react-markdown";
 import schoolAiApi from "../services/schoolAiApi";
 import "./SchoolAiAssistant.css";
 
@@ -52,7 +53,9 @@ function AssistantMessage({ message, navigate, onPrompt }) {
     <div className="sai-message assistant">
       <div className="sai-avatar"><i className="bi bi-stars" /></div>
       <div className="sai-bubble">
-        <div className="sai-answer">{message.content}</div>
+        <div className="sai-answer">
+          <ReactMarkdown>{message.content || ""}</ReactMarkdown>
+        </div>
         <AggregateStrip aggregate={result.aggregate} />
         <div className="sai-guardrails">
           <span><i className="bi bi-eye" /> Read-only</span>
