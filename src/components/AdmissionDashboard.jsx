@@ -8,6 +8,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api from "../api";
+import { useInstitution } from "../institution/InstitutionContext";
+import { AreaChart, Area, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar } from "recharts";
+import "./AdmissionDashboardGraphics.css";
 
 /* ---------------- Roles helper ---------------- */
 const getRoleFlags = () => {
@@ -67,6 +70,11 @@ const badgeClassForRegStatus = (st) => {
 /* ---------------- Component ---------------- */
 export default function AdmissionDashboard() {
   const navigate = useNavigate();
+  const { isCollege, institution } = useInstitution();
+  // This is an institution-specific view, never a browser-only tenant selector.
+  const institutionName = institution?.name || (isCollege ? "College" : "School");
+  const programmeLabel = isCollege ? "Programme" : "Class";
+  const [programmeFilter, setProgrammeFilter] = useState("ALL");
   const { isAdmin, isSuperadmin, isFrontoffice, isAdmission } = useMemo(getRoleFlags, []);
   const canUse = isAdmission || isFrontoffice || isAdmin || isSuperadmin;
 
@@ -103,7 +111,7 @@ export default function AdmissionDashboard() {
     try {
       const res = await api.get(ENQ_BASE);
       const list = asArray(res.data);
-      setRecentEnquiries(Array.isArray(list) ? list.slice(0, 10) : []);
+      setRecentEnquiries(Array.isArray(list) ? list : []);
       setError("");
       setLastUpdated(new Date());
     } catch (e) {
@@ -120,7 +128,7 @@ export default function AdmissionDashboard() {
     try {
       const res = await api.get(REG_BASE);
       const list = asArray(res.data);
-      setRecentRegistrations(Array.isArray(list) ? list.slice(0, 10) : []);
+      setRecentRegistrations(Array.isArray(list) ? list : []);
       setError("");
       setLastUpdated(new Date());
     } catch (e) {
@@ -166,6 +174,51 @@ export default function AdmissionDashboard() {
     const admitted = recentRegistrations.filter((r) => String(r.status || "").toLowerCase() === "admitted").length;
     return { total, paid, admitted };
   }, [recentRegistrations]);
+
+  // Charts are computed from API-returned records. If an endpoint is paginated,
+  // values represent the loaded page, not an institution-wide total.
+  const chartData = useMemo(() => {
+    const byDay = new Map();
+    recentEnquiries.forEach((e) => {
+      const dt = new Date(e.enquiry_date || e.createdAt || e.created_at);
+      if (Number.isNaN(dt.getTime())) return;
+      const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+      byDay.set(key, (byDay.get(key) || 0) + 1);
+    });
+    const trends = Array.from(byDay.entries()).sort(([a], [b]) => a.localeCompare(b))
+      .slice(-14).map(([date, enquiries]) => ({ date: date.slice(5), enquiries }));
+    const statuses = new Map();
+    const programmes = new Map();
+    const sources = new Map();
+    recentEnquiries.forEach((e) => {
+      const status = String(e.status || "OPEN").toUpperCase();
+      statuses.set(status, (statuses.get(status) || 0) + 1);
+      const programme = String(isCollege
+        ? (e.programme_interested || e.programme_name || e.course_interested || e.class_interested || "Not specified")
+        : (e.class_interested || e.programme_interested || e.programme_name || "Not specified")).trim();
+      programmes.set(programme, (programmes.get(programme) || 0) + 1);
+      const source = String(e.lead_source || e.source || "Not recorded").trim();
+      sources.set(source, (sources.get(source) || 0) + 1);
+    });
+    return {
+      trends,
+      statuses: Array.from(statuses, ([name, value]) => ({ name, value })),
+      programmes: Array.from(programmes, ([name, value]) => ({ name, value })).sort((a,b) => b.value-a.value).slice(0, 7),
+      sources: Array.from(sources, ([name, value]) => ({ name, value })).sort((a,b) => b.value-a.value).slice(0, 5),
+      followups: recentEnquiries.filter((e) => e.next_follow_up_at && new Date(e.next_follow_up_at).getTime() <= Date.now() && !["ADMITTED", "CLOSED", "CANCELLED"].includes(String(e.status || "").toUpperCase())).length,
+    };
+  }, [recentEnquiries, isCollege]);
+  // Filters only the already-loaded records; totals and graphs remain clearly scoped.
+  const programmeOptions = useMemo(() => chartData.programmes.map((p) => p.name), [chartData.programmes]);
+  const displayEnquiries = useMemo(() => recentEnquiries.filter((e) => {
+    if (programmeFilter === "ALL") return true;
+    const value = isCollege
+      ? (e.programme_interested || e.programme_name || e.course_interested || e.class_interested || "Not specified")
+      : (e.class_interested || e.programme_interested || e.programme_name || "Not specified");
+    return String(value).trim() === programmeFilter;
+  }), [recentEnquiries, programmeFilter, isCollege]);
+  useEffect(() => { setProgrammeFilter("ALL"); }, [isCollege, institution?.id]);
+  const CHART_COLORS = ["#3665f3", "#13b989", "#a16af7", "#ffb342", "#ff6f96", "#7b92bd"];
 
   /* ---------------- Quick Links ---------------- */
   const quickLinks = useMemo(
@@ -240,255 +293,61 @@ export default function AdmissionDashboard() {
   }
 
   return (
-    <div
-      className="dashboard-surface"
-      style={{
-        backgroundImage:
-          "linear-gradient(135deg, rgba(14,165,233,0.10), rgba(34,197,94,0.10), color-mix(in srgb, var(--edb-primary) 10%, transparent))",
-        minHeight: "100vh",
-      }}
-    >
-      <div className="container-fluid px-4 py-3">
-        {/* Header */}
-        <div className="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-3 rounded-4 p-3 shadow-sm bg-white">
-          <div>
-            <h4 className="mb-1 fw-semibold">Admission Dashboard</h4>
-            <div className="text-muted small">
-              Enquiries · Registrations · Admission Assessments · Quick Links{" · "}
-              {lastUpdated ? `Last updated: ${lastUpdated.toLocaleString("en-IN")}` : "—"}
-            </div>
-          </div>
-
-          <div className="d-flex gap-2">
-            <button
-              className={`btn btn-outline-${autoRefresh ? "secondary" : "success"} shadow-sm`}
-              onClick={() => setAutoRefresh((v) => !v)}
-            >
-              {autoRefresh ? "Pause Auto-Refresh" : "Resume Auto-Refresh"}
-            </button>
-            <button className="btn btn-primary shadow-sm" onClick={refreshAll}>
-              <i className="bi bi-arrow-clockwise me-1" /> Refresh
-            </button>
-          </div>
+    <main className="admission-command-center">
+      <header className="acc-topbar">
+        <div>
+          <h1>{isCollege ? "College Admissions CRM" : "School Admissions CRM"}</h1>
+          <p>{institutionName} <span>·</span> Lead Management <span>·</span> Counselling <span>·</span> Admissions</p>
         </div>
-
-        {error ? (
-          <div className="alert alert-danger d-flex align-items-start gap-2 shadow-sm" role="alert">
-            <i className="bi bi-exclamation-octagon-fill fs-5"></i>
-            <div className="flex-grow-1">
-              <div className="fw-semibold">Something went wrong</div>
-              <div className="small">{error}</div>
-            </div>
-            <button className="btn btn-sm btn-light border shadow-sm" onClick={refreshAll}>
-              Try again
-            </button>
-          </div>
-        ) : null}
-
-        {/* Quick Links */}
-        <div className="row g-3 mb-4">
-          {quickLinks.map((q) => (
-            <div key={q.label} className="col-12 col-sm-6 col-lg-4 col-xxl">
-              <Link
-                to={q.href}
-                className="btn w-100 text-white shadow-sm rounded-4 p-3 d-flex align-items-center gap-3"
-                style={{ backgroundImage: q.gradient, textDecoration: "none", minHeight: 88 }}
-              >
-                <span
-                  className="d-inline-grid place-items-center rounded-circle"
-                  style={{
-                    width: 44,
-                    height: 44,
-                    background: "color-mix(in srgb, var(--edb-surface) 22%, transparent)",
-                    border: "1px solid color-mix(in srgb, var(--edb-border) 25%, transparent)",
-                    flexShrink: 0,
-                  }}
-                >
-                  <i className={`bi ${q.icon} fs-4`} />
-                </span>
-                <div className="text-start">
-                  <div className="fw-semibold">{q.label}</div>
-                  <div className="small opacity-75">Open</div>
-                </div>
-                <div className="ms-auto">
-                  <i className="bi bi-arrow-right fs-5 opacity-75" />
-                </div>
-              </Link>
-            </div>
-          ))}
+        <div className="acc-toolbar">
+          <span className="acc-type-badge"><i className={`bi ${isCollege ? "bi-mortarboard" : "bi-buildings"}`} /> {isCollege ? "College Mode" : "School Mode"}</span>
+          <span className="acc-snapshot">{lastUpdated ? `Updated ${lastUpdated.toLocaleTimeString('en-IN', {hour:'2-digit',minute:'2-digit'})}` : 'Loading data…'}</span>
+          <button type="button" onClick={refreshAll} className="acc-refresh"><i className="bi bi-arrow-clockwise" /> Refresh</button>
         </div>
-
-        {/* KPIs */}
-        <div className="row g-3 mb-4">
-          {kpiTiles.map((k, i) => (
-            <div key={i} className="col-12 col-sm-6 col-lg-3">
-              <div
-                className={`card border-0 shadow-sm rounded-4 h-100 bg-${k.variant} bg-opacity-10`}
-                style={{ cursor: k.isLink ? "pointer" : "default" }}
-                onClick={k.isLink ? () => navigate(k.href) : undefined}
-                title={k.isLink ? "Open module" : undefined}
-              >
-                <div className="card-body">
-                  <div className="text-uppercase small text-muted mb-1">{k.title}</div>
-                  <div className="display-6 fw-semibold">{k.value}</div>
-                  <div className="small text-muted">
-                    {k.isLink
-                      ? "Open module"
-                      : loading.enquiries || loading.registrations
-                      ? "Updating…"
-                      : "Live snapshot"}
-                  </div>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Tables */}
-        <div className="row g-4">
-          {/* Recent Enquiries */}
-          <div className="col-12 col-xxl-6">
-            <div className="card shadow-sm rounded-4 h-100">
-              <div className="card-header bg-white border-0 d-flex justify-content-between align-items-center">
-                <div className="fw-semibold">Recent Enquiries</div>
-                <Link className="btn btn-sm btn-outline-primary" to="/enquiries">
-                  View all
-                </Link>
-              </div>
-
-              <div className="card-body p-0">
-                {loading.enquiries && <div className="p-3 text-muted">Loading…</div>}
-
-                {!loading.enquiries && recentEnquiries.length === 0 ? (
-                  <div className="p-3 text-muted">No enquiries yet.</div>
-                ) : (
-                  <ul className="list-group list-group-flush">
-                    {recentEnquiries.map((enq) => (
-                      <li key={enq.id} className="list-group-item d-flex align-items-start gap-3">
-                        <div
-                          className="rounded-circle d-inline-flex justify-content-center align-items-center flex-shrink-0"
-                          style={{
-                            width: 40,
-                            height: 40,
-                            background: "var(--edb-primary-soft)",
-                            color: "#075985",
-                            fontWeight: 700,
-                          }}
-                        >
-                          {initials(enq.student_name)}
-                        </div>
-                        <div className="flex-grow-1">
-                          <div className="fw-semibold">{safe(enq.student_name)}</div>
-                          <div className="small text-muted">Class: {safe(enq.class_interested)}</div>
-                          {enq.phone ? <div className="small text-muted">📞 {enq.phone}</div> : null}
-                        </div>
-                        <div className="text-end">
-                          <span className="badge text-bg-light">{fmtDate(enq.enquiry_date)}</span>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Recent Registrations */}
-          <div className="col-12 col-xxl-6">
-            <div className="card shadow-sm rounded-4 h-100">
-              <div className="card-header bg-white border-0 d-flex justify-content-between align-items-center">
-                <div className="fw-semibold">Recent Registrations</div>
-                <div className="d-flex gap-2">
-                  <Link className="btn btn-sm btn-outline-secondary" to={ADMISSION_ASSESSMENTS_HREF}>
-                    Assessments
-                  </Link>
-                  <Link className="btn btn-sm btn-outline-primary" to="/registrations">
-                    Open module
-                  </Link>
-                </div>
-              </div>
-
-              <div className="table-responsive">
-                <table className="table table-hover align-middle mb-0">
-                  <thead className="table-light">
-                    <tr>
-                      <th style={{ width: 60 }}>#</th>
-                      <th>Reg No</th>
-                      <th>Student</th>
-                      <th>Class</th>
-                      <th>Status</th>
-                      <th>Fee</th>
-                      <th>Fee Status</th>
-                      <th>Date</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {loading.registrations && (
-                      <tr>
-                        <td colSpan={8} className="text-center py-4 text-muted">
-                          Loading…
-                        </td>
-                      </tr>
-                    )}
-
-                    {!loading.registrations &&
-                      recentRegistrations.map((r, idx) => (
-                        <tr key={r.id || idx}>
-                          <td className="text-muted">{idx + 1}</td>
-                          <td className="fw-semibold">{safe(r.registration_no)}</td>
-                          <td style={{ maxWidth: 200 }} className="text-truncate" title={safe(r.student_name, "")}>
-                            {safe(r.student_name)}
-                          </td>
-                          <td>{safe(r.class_applied)}</td>
-                          <td>
-                            <span className={`badge ${badgeClassForRegStatus(r.status)}`}>{safe(r.status)}</span>
-                          </td>
-                          <td className="text-muted">{safe(r.registration_fee)}</td>
-                          <td>
-                            <span className={`badge ${badgeClassForFee(r.fee_status)}`}>{safe(r.fee_status)}</span>
-                          </td>
-                          <td className="text-muted">{fmtDate(r.registration_date)}</td>
-                        </tr>
-                      ))}
-
-                    {!loading.registrations && recentRegistrations.length === 0 && (
-                      <tr>
-                        <td colSpan={8} className="text-center py-4 text-muted">
-                          No registrations found.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="card-footer bg-white border-0 small text-muted">
-                Tip: Use <strong>Status</strong> & <strong>Fee</strong> buttons inside Registrations module for updates.
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Styles */}
-        <style>{`
-          .card { animation: fadeInUp .5s ease-out; }
-          @keyframes fadeInUp {
-            from { opacity: 0; transform: translateY(12px); }
-            to { opacity: 1; transform: translateY(0); }
-          }
-          code {
-            background: color-mix(in srgb, var(--edb-primary-dark) 4%, transparent);
-            padding: 2px 6px;
-            border-radius: 8px;
-          }
-        `}</style>
-
-        {/* Bootstrap Icons */}
-        <link
-          rel="stylesheet"
-          href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css"
-        />
-      </div>
-    </div>
+      </header>
+      {error && <div className="acc-error" role="alert">{error} <button type="button" onClick={refreshAll}>Try again</button></div>}
+      <section className="acc-kpis">
+        {[
+          {label:'Total Leads', value:enqKpis.total, icon:'bi-people', tone:'blue', caption:'Enquiries in API response'},
+          {label:'Applications / Registrations', value:regKpis.total, icon:'bi-file-earmark-text', tone:'green', caption:'Registrations in API response'},
+          {label:'Confirmed Admissions', value:regKpis.admitted, icon:'bi-mortarboard', tone:'purple', caption:'Status: admitted'},
+          {label:'Pending Follow-ups', value:chartData.followups, icon:'bi-calendar-check', tone:'orange', caption:'Due from loaded enquiries'},
+        ].map(item => <article key={item.label} className={`acc-kpi acc-${item.tone}`}>
+          <div className="acc-kpi-icon"><i className={`bi ${item.icon}`}/></div>
+          <div><strong>{item.value.toLocaleString('en-IN')}</strong><div className="acc-kpi-label">{item.label}</div><small>{item.caption}</small></div>
+        </article>)}
+      </section>
+      <section className="acc-graphs">
+        <article className="acc-card acc-trend">
+          <div className="acc-card-heading"><h2><i className="bi bi-graph-up-arrow"/> Enquiry Trend</h2><span>Recent dates</span></div>
+          {chartData.trends.length ? <div className="acc-line-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={chartData.trends} margin={{top:12,right:15,left:-18,bottom:2}}><defs><linearGradient id="accTrendGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#2267fa" stopOpacity={0.28}/><stop offset="100%" stopColor="#2267fa" stopOpacity={0.02}/></linearGradient></defs><CartesianGrid stroke="#edf1f8" vertical={false}/><XAxis dataKey="date" tickLine={false} axisLine={false} tick={{fontSize:11,fill:'#64748b'}}/><YAxis tickLine={false} axisLine={false} allowDecimals={false} tick={{fontSize:11,fill:'#64748b'}}/><Tooltip/><Area type="monotone" dataKey="enquiries" stroke="#2267fa" strokeWidth={3} fill="url(#accTrendGradient)" dot={{r:3,fill:'#2267fa'}} activeDot={{r:6}}/></AreaChart></ResponsiveContainer></div> : <div className="acc-empty">No dated enquiry data available yet.</div>}
+        </article>
+        <article className="acc-card acc-status">
+          <div className="acc-card-heading"><h2><i className="bi bi-sliders"/> Enquiry Status Distribution</h2></div>
+          {chartData.statuses.length ? <div className="acc-status-inner"><div className="acc-donut"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={chartData.statuses} dataKey="value" nameKey="name" innerRadius="62%" outerRadius="88%" stroke="#fff" strokeWidth={2}>{chartData.statuses.map((_,i)=><Cell key={i} fill={CHART_COLORS[i%CHART_COLORS.length]}/>)}</Pie><Tooltip/></PieChart></ResponsiveContainer><div className="acc-donut-center"><b>{enqKpis.total}</b><small>Enquiries</small></div></div><div className="acc-status-legend">{chartData.statuses.map((s,i)=><div key={s.name}><span className="acc-dot" style={{background:CHART_COLORS[i%CHART_COLORS.length]}}/><span>{s.name}</span><strong>{s.value} ({enqKpis.total ? (s.value*100/enqKpis.total).toFixed(1):0}%)</strong></div>)}</div></div> : <div className="acc-empty">No status data available yet.</div>}
+        </article>
+        <article className="acc-card acc-programmes">
+          <div className="acc-card-heading"><h2><i className="bi bi-bar-chart-line"/> {programmeLabel}-wise Enquiries</h2></div>
+          {chartData.programmes.length ? <div className="acc-programme-bars">{chartData.programmes.map((p,i)=><div className="acc-programme" key={p.name}><span title={p.name}>{p.name}</span><div className="acc-bar-track"><div style={{width:`${Math.max(2,100*p.value/Math.max(1,...chartData.programmes.map(x=>x.value)))}%`,background:CHART_COLORS[i%CHART_COLORS.length]}}/></div><strong>{p.value}</strong></div>)}</div> : <div className="acc-empty">{programmeLabel}-wise data will appear when enquiries are recorded.</div>}
+        </article>
+      </section>
+      <section className="acc-lower">
+        <article className="acc-card acc-insights">
+          <div className="acc-card-heading"><h2><i className="bi bi-bullseye"/> Key Insights</h2></div>
+          <div className="acc-insight-row"><div className="acc-insight-value green"><i className="bi bi-person-plus"/> {regKpis.total}</div><span>Registrations in the current API response</span></div>
+          <div className="acc-insight-row"><div className="acc-insight-value blue"><i className="bi bi-people"/> {enqKpis.withPhone}</div><span>Enquiries with a contact number</span></div>
+          <div className="acc-insight-row"><div className="acc-insight-value purple"><i className="bi bi-mortarboard"/> {regKpis.admitted}</div><span>Registrations marked admitted</span></div>
+          <div className="acc-insight-row"><div className="acc-insight-value orange"><i className="bi bi-calendar-check"/> {chartData.followups}</div><span>Pending follow-ups requiring attention</span></div>
+        </article>
+        <article className="acc-card acc-recent">
+          <div className="acc-card-heading"><h2><i className="bi bi-people"/> Recent Leads</h2><div className="acc-table-tools"><label htmlFor="acc-programme-filter">{programmeLabel}</label><select id="acc-programme-filter" value={programmeFilter} onChange={(e) => setProgrammeFilter(e.target.value)}><option value="ALL">All {isCollege ? "Programmes" : "Classes"}</option>{programmeOptions.map((name) => <option key={name} value={name}>{name}</option>)}</select><Link to="/enquiries">View All <i className="bi bi-arrow-right"/></Link></div></div>
+          <div className="acc-table-wrap"><table><thead><tr><th>#</th><th>Student Name</th><th>Mobile</th><th>{programmeLabel}</th><th>Source</th><th>Status</th><th>Assigned To</th><th>Enquiry Date</th></tr></thead><tbody>
+            {displayEnquiries.length ? [...displayEnquiries].sort((a,b)=>new Date(b.enquiry_date||b.createdAt||0)-new Date(a.enquiry_date||a.createdAt||0)).slice(0,7).map((e,i)=><tr key={e.id||i}><td>{i+1}</td><td className="acc-student">{safe(e.student_name)}</td><td>{safe(e.phone)}</td><td>{safe(isCollege ? (e.programme_interested || e.programme_name || e.course_interested || e.class_interested) : (e.class_interested || e.programme_interested || e.programme_name))}</td><td>{safe(e.lead_source||e.source)}</td><td><span className={`acc-badge acc-badge-${String(e.status||'OPEN').toLowerCase()}`}>{safe(e.status,'OPEN')}</span></td><td>{safe(e.assigned_counsellor_name||e.assigned_to_name||e.assignedTo?.name)}</td><td>{fmtDate(e.enquiry_date||e.createdAt||e.created_at)}</td></tr>) : <tr><td colSpan={8} className="acc-table-empty">{loading.enquiries?'Loading leads…':'No leads match this filter.'}</td></tr>}
+          </tbody></table></div>
+          <div className="acc-footnote">Showing data from the current institution’s existing admission APIs. Figures represent returned records only; pagination may limit totals. Programme/class values use existing enquiry fields. No demo figures are inserted.</div>
+        </article>
+      </section>
+      <div className="acc-actions"><Link to="/enquiries" className="acc-action-primary"><i className="bi bi-people"/> Manage Leads</Link><Link to="/registrations">Registrations</Link><Link to="/admission-assessments">Admission Assessments</Link></div>
+    </main>
   );
 }

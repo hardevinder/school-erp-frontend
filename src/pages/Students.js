@@ -1070,7 +1070,6 @@ const Students = () => {
         <div class="tabbar">
           <button class="tabbtn active" data-tab="mandatory">Basic</button>
           <button class="tabbtn" data-tab="personal">Personal</button>
-          <button class="tabbtn" data-tab="contact">Contact</button>
           <button class="tabbtn" data-tab="transport">Transport</button>
           ${canAddTransportOverrides ? `<button class="tabbtn" data-tab="transportoverride">Transport Override</button>` : ""}
           ${canAddFeeOverrides ? `<button class="tabbtn" data-tab="feeoverride">Fee Override</button>` : ""}
@@ -1159,22 +1158,10 @@ const Students = () => {
               <label class="form-label">Roll Number</label>
               <input id="f_roll_number" class="form-field" value="${s.roll_number || ""}" type="number" min="1" />
             </div>
-          </div>
-        </div>
-
-        <!-- Personal -->
-        <div class="tabpane" id="pane-personal">
-          <div class="form-container">
             <div>
-              <label class="form-label">Father's Name</label>
-              <input id="f_father_name" class="form-field" value="${(s.father_name || "").replace(/"/g, "&quot;")}" />
+              <label class="form-label">APAR / APAAR ID (Optional)</label>
+              <input id="f_apaar_id" class="form-field" value="${String(s.apaar_id || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" maxlength="120" />
             </div>
-
-            <div>
-              <label class="form-label">Mother's Name</label>
-              <input id="f_mother_name" class="form-field" value="${(s.mother_name || "").replace(/"/g, "&quot;")}" />
-            </div>
-
             <div>
               <label class="form-label">Gender</label>
               <select id="f_gender" class="form-field">
@@ -1245,20 +1232,6 @@ const Students = () => {
                 "&lt;"
               )}</textarea>
             </div>
-          </div>
-        </div>
-
-        <!-- Contact -->
-        <div class="tabpane" id="pane-contact">
-          <div class="form-container">
-            <div>
-              <label class="form-label">Father's Phone</label>
-              <input id="f_father_phone" class="form-field" value="${s.father_phone || ""}" type="tel" maxlength="15" />
-            </div>
-            <div>
-              <label class="form-label">Mother's Phone</label>
-              <input id="f_mother_phone" class="form-field" value="${s.mother_phone || ""}" type="tel" maxlength="15" />
-            </div>
             <div>
               <label class="form-label">Aadhaar Number</label>
               <input id="f_aadhaar" class="form-field" value="${s.aadhaar_number || ""}" type="text" maxlength="12" />
@@ -1269,6 +1242,63 @@ const Students = () => {
                 <option value="1" ${s.visible ? "selected" : ""}>Yes</option>
                 <option value="0" ${!s.visible ? "selected" : ""}>No</option>
               </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Personal -->
+        <div class="tabpane" id="pane-personal">
+          <div class="form-container">
+            <h3 class="full-row">Father Details</h3>
+            <div>
+              <label class="form-label">Father's Name</label>
+              <input id="f_father_name" class="form-field" value="${String(s.father_name || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="text" maxlength="255" />
+            </div>
+            <div>
+              <label class="form-label">Father's Phone Number</label>
+              <input id="f_father_phone" class="form-field" value="${String(s.father_phone || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="tel" maxlength="15" />
+            </div>
+            <div>
+              <label class="form-label">Father's Aadhaar (Optional)</label>
+              <input id="f_father_aadhaar_number" class="form-field" value="${String(s.father_aadhaar_number || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="text" maxlength="12" />
+            </div>
+            <div>
+              <label class="form-label">Father's Email (Optional)</label>
+              <input id="f_father_email" class="form-field" value="${String(s.father_email || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="email" maxlength="255" />
+            </div>
+            <h3 class="full-row">Mother Details</h3>
+            <div>
+              <label class="form-label">Mother's Name</label>
+              <input id="f_mother_name" class="form-field" value="${String(s.mother_name || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="text" maxlength="255" />
+            </div>
+            <div>
+              <label class="form-label">Mother's Phone Number</label>
+              <input id="f_mother_phone" class="form-field" value="${String(s.mother_phone || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="tel" maxlength="15" />
+            </div>
+            <div>
+              <label class="form-label">Mother's Aadhaar (Optional)</label>
+              <input id="f_mother_aadhaar_number" class="form-field" value="${String(s.mother_aadhaar_number || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="text" maxlength="12" />
+            </div>
+            <div>
+              <label class="form-label">Mother's Email (Optional)</label>
+              <input id="f_mother_email" class="form-field" value="${String(s.mother_email || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="email" maxlength="255" />
+            </div>
+            <h3 class="full-row">Guardian Details</h3>
+            <div>
+              <label class="form-label">Guardian's Name</label>
+              <input id="f_guardian_name" class="form-field" value="${String(s.guardian_name || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="text" maxlength="255" />
+            </div>
+            <div>
+              <label class="form-label">Guardian's Phone Number</label>
+              <input id="f_guardian_phone" class="form-field" value="${String(s.guardian_phone || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="tel" maxlength="15" />
+            </div>
+            <div>
+              <label class="form-label">Guardian's Aadhaar (Optional)</label>
+              <input id="f_guardian_aadhaar_number" class="form-field" value="${String(s.guardian_aadhaar_number || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="text" maxlength="12" />
+            </div>
+            <div>
+              <label class="form-label">Guardian's Email (Optional)</label>
+              <input id="f_guardian_email" class="form-field" value="${String(s.guardian_email || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="email" maxlength="255" />
             </div>
           </div>
         </div>
@@ -1518,6 +1548,16 @@ const Students = () => {
           roll_number: document.getElementById("f_roll_number").value
             ? parseInt(document.getElementById("f_roll_number").value, 10)
             : null,
+
+          apaar_id: document.getElementById("f_apaar_id").value.trim() || null,
+          father_aadhaar_number: document.getElementById("f_father_aadhaar_number").value.trim() || null,
+          father_email: document.getElementById("f_father_email").value.trim() || null,
+          mother_aadhaar_number: document.getElementById("f_mother_aadhaar_number").value.trim() || null,
+          mother_email: document.getElementById("f_mother_email").value.trim() || null,
+          guardian_name: document.getElementById("f_guardian_name").value.trim() || null,
+          guardian_phone: document.getElementById("f_guardian_phone").value.trim() || null,
+          guardian_aadhaar_number: document.getElementById("f_guardian_aadhaar_number").value.trim() || null,
+          guardian_email: document.getElementById("f_guardian_email").value.trim() || null,
 
           // Personal
           father_name: document.getElementById("f_father_name").value.trim(),

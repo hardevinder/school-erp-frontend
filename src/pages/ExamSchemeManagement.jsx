@@ -243,6 +243,29 @@ const ExamSchemeManagement = () => {
   const [formData, setFormData] = useState(() => emptySchemeForm());
 
   const [isEditing, setIsEditing] = useState(false);
+  const [bulkEdit, setBulkEdit] = useState(null);
+  const [bulkEditSaving, setBulkEditSaving] = useState(false);
+  const submitBulkEdit = async () => {
+    const changes = {};
+    if (bulkEdit.componentEnabled) {
+      if (!bulkEdit.componentId) return Swal.fire("Required", "Select a replacement component.", "warning");
+      changes.component_id = Number(bulkEdit.componentId);
+    }
+    if (bulkEdit.maxEnabled) changes.max_marks_override = bulkEdit.resetMax ? null : Number(bulkEdit.max);
+    if (bulkEdit.weightEnabled) changes.weightage_percent = Number(bulkEdit.weight);
+    if (!Object.keys(changes).length) return Swal.fire("Required", "Choose at least one field to update.", "warning");
+    if (bulkEdit.maxEnabled && !bulkEdit.resetMax && (!bulkEdit.max.trim() || !Number.isFinite(changes.max_marks_override) || changes.max_marks_override <= 0 || changes.max_marks_override > 10000)) return Swal.fire("Invalid Entry Max", "Enter a maximum greater than 0 and at most 10000.", "warning");
+    if (bulkEdit.weightEnabled && (!bulkEdit.weight.trim() || !Number.isFinite(changes.weightage_percent) || changes.weightage_percent < 0 || changes.weightage_percent > 100)) return Swal.fire("Invalid Weightage", "Enter a final weightage between 0 and 100.", "warning");
+    setBulkEditSaving(true);
+    try {
+      const { data } = await api.put("/exam-schemes/bulk-update", { ids: bulkEdit.ids, changes });
+      setBulkEdit(null);
+      await fetchSchemes();
+      Swal.fire("Updated", `${data.updated} displayed component rows updated.`, "success");
+    } catch (err) {
+      Swal.fire("Update Failed", err?.response?.data?.message || "Unable to update schemes.", "error");
+    } finally { setBulkEditSaving(false); }
+  };
   const [showModal, setShowModal] = useState(false);
 
   // Bulk Copy Subject Modal
@@ -1418,6 +1441,9 @@ const ExamSchemeManagement = () => {
             🧨 Delete All Displayed
           </Button>
 
+          <Button variant="outline-primary" disabled={!schemes.length} onClick={() => setBulkEdit({ ids: schemes.map((row) => row.id), componentEnabled: false, componentId: "", maxEnabled: false, weightEnabled: false, resetMax: false, max: "", weight: "" })}>
+            Bulk Update Displayed ({schemes.length})
+          </Button>
           <Button variant="success" onClick={() => openModal()}>
             ➕ Add Scheme
           </Button>
@@ -1668,6 +1694,36 @@ const ExamSchemeManagement = () => {
           </DndContext>
         </div>
       </div>
+
+      <Modal show={Boolean(bulkEdit)} onHide={() => !bulkEditSaving && setBulkEdit(null)} centered>
+        <Modal.Header closeButton={!bulkEditSaving}><Modal.Title>Bulk Update Displayed Components</Modal.Title></Modal.Header>
+        <Modal.Body>
+          <p>Apply the same values to all <b>{bulkEdit?.ids.length}</b> displayed rows. Only checked fields will change. Locked rows must be unlocked first.</p>
+          {bulkEdit && <fieldset disabled={bulkEditSaving}>
+            <div className="mb-3">
+              <label><input type="checkbox" checked={bulkEdit.componentEnabled} onChange={(e) => setBulkEdit({ ...bulkEdit, componentEnabled: e.target.checked })} /> Replace Component</label>
+              <select aria-label="Replacement Component" className="form-select mt-2" disabled={!bulkEdit.componentEnabled} value={bulkEdit.componentId} onChange={(e) => setBulkEdit({ ...bulkEdit, componentId: e.target.value })}>
+                <option value="">Select replacement component</option>
+                {components.filter((component) => component.is_active !== false).map((component) => <option key={component.id} value={component.id}>{componentLabel(component)} ({component.component_type})</option>)}
+              </select>
+              <small className="text-muted">Replaces the component only in these rows. Existing results and duplicate components block replacement.</small>
+            </div>
+            <div className="mb-3">
+              <label><input type="checkbox" checked={bulkEdit.maxEnabled} onChange={(e) => setBulkEdit({ ...bulkEdit, maxEnabled: e.target.checked })} /> Update Entry Max</label>
+              <input aria-label="Entry Max" className="form-control mt-2" type="number" min="0.01" max="10000" step="any" disabled={!bulkEdit.maxEnabled || bulkEdit.resetMax} value={bulkEdit.max} onChange={(e) => setBulkEdit({ ...bulkEdit, max: e.target.value })} />
+              <label className="mt-2"><input type="checkbox" disabled={!bulkEdit.maxEnabled} checked={bulkEdit.resetMax} onChange={(e) => setBulkEdit({ ...bulkEdit, resetMax: e.target.checked })} /> Use component default maximum</label>
+            </div>
+            <div className="mb-3">
+              <label><input type="checkbox" checked={bulkEdit.weightEnabled} onChange={(e) => setBulkEdit({ ...bulkEdit, weightEnabled: e.target.checked })} /> Update Final Weightage</label>
+              <input aria-label="Final Weightage" className="form-control mt-2" type="number" min="0" max="100" step="any" disabled={!bulkEdit.weightEnabled} value={bulkEdit.weight} onChange={(e) => setBulkEdit({ ...bulkEdit, weight: e.target.value })} />
+            </div>
+          </fieldset>}
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" disabled={bulkEditSaving} onClick={() => setBulkEdit(null)}>Cancel</Button>
+          <Button disabled={bulkEditSaving} onClick={submitBulkEdit}>{bulkEditSaving ? "Updating..." : `Update All ${bulkEdit?.ids.length || 0} Rows`}</Button>
+        </Modal.Footer>
+      </Modal>
 
       {/* Add/Edit/Duplicate Modal */}
       <Modal show={showModal} onHide={closeModal} centered size="lg">

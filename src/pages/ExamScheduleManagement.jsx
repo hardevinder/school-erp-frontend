@@ -63,6 +63,28 @@ const ExamScheduleManagement = () => {
     to_class_id: "",
     overwrite: false,
   });
+  const [showTermCopyModal, setShowTermCopyModal] = useState(false);
+  const [termCopySaving, setTermCopySaving] = useState(false);
+  const [termCopyData, setTermCopyData] = useState({ session_id: "", from_term_id: "", from_exam_id: "", to_term_id: "", to_exam_id: "", class_id: "" });
+  const handleTermCopy = async () => {
+    if (["session_id", "from_term_id", "from_exam_id", "to_term_id", "to_exam_id"].some((key) => !termCopyData[key])) {
+      return Swal.fire("Required", "Select session and both terms and examinations.", "warning");
+    }
+    if (termCopyData.from_term_id === termCopyData.to_term_id) {
+      return Swal.fire("Invalid Target", "Choose a different destination term.", "warning");
+    }
+    setTermCopySaving(true);
+    try {
+      const { data } = await api.post("/exam-schedules/copy-term", termCopyData);
+      setShowTermCopyModal(false);
+      setFilters({ session_id: termCopyData.session_id, term_id: termCopyData.to_term_id, exam_id: termCopyData.to_exam_id, class_id: termCopyData.class_id, section_id: "" });
+      await Swal.fire("Copy Complete", `${data.message} ${data.created} created; ${data.skipped} skipped.`, "success");
+    } catch (err) {
+      Swal.fire("Error", err?.response?.data?.message || "Failed to copy schedules.", "error");
+    } finally {
+      setTermCopySaving(false);
+    }
+  };
   const fileInputRef = useRef(null);
 
   const examById = useMemo(() => {
@@ -775,6 +797,10 @@ const ExamScheduleManagement = () => {
         <h2 className="m-0">📘 Exam Schedule Management</h2>
 
         <div className="d-flex gap-2 flex-wrap">
+          <Button variant="outline-primary" onClick={() => {
+            setTermCopyData({ session_id: filters.session_id, from_term_id: filters.term_id, from_exam_id: filters.exam_id, to_term_id: "", to_exam_id: "", class_id: filters.class_id });
+            setShowTermCopyModal(true);
+          }}>Copy to Another Term</Button>
           <Button variant="outline-primary" onClick={openClassCopyModal}>
             🏫 Copy Full Class Schedule
           </Button>
@@ -1437,6 +1463,39 @@ const ExamScheduleManagement = () => {
                 ? "Copy Schedule"
                 : "Save"}
           </Button>
+        </Modal.Footer>
+      </Modal>
+
+      <Modal show={showTermCopyModal} onHide={() => !termCopySaving && setShowTermCopyModal(false)} centered>
+        <Modal.Header closeButton={!termCopySaving}><Modal.Title>Copy to Another Term</Modal.Title></Modal.Header>
+        <Modal.Body>
+          <p>Copy classes, sections and subjects as draft schedules with blank dates and times. Existing destination schedules are skipped. Marks and assessment schemes are not copied.</p>
+          {[
+            ["session_id", "Session", sessions, "name"],
+            ["from_term_id", "Source Term", terms, "name"],
+            ["from_exam_id", "Source Examination", exams.filter((exam) => String(exam.term_id) === String(termCopyData.from_term_id)), "name"],
+            ["to_term_id", "Destination Term", terms.filter((term) => String(term.id) !== String(termCopyData.from_term_id)), "name"],
+            ["to_exam_id", "Destination Examination", exams.filter((exam) => String(exam.term_id) === String(termCopyData.to_term_id)), "name"],
+            ["class_id", "Class", classes, "class_name"],
+          ].map(([key, label, options, labelKey]) => (
+            <Form.Group className="mb-3" key={key} controlId={`term-copy-${key}`}>
+              <Form.Label>{label}</Form.Label>
+              <Form.Select disabled={termCopySaving} value={termCopyData[key]} onChange={(event) => {
+                const value = event.target.value;
+                setTermCopyData((previous) => ({ ...previous, [key]: value,
+                  ...(key === "from_term_id" ? { from_exam_id: "", to_term_id: "", to_exam_id: "" } : {}),
+                  ...(key === "to_term_id" ? { to_exam_id: "" } : {}),
+                }));
+              }}>
+                <option value="">{key === "class_id" ? "All Classes" : `Select ${label}`}</option>
+                {options.map((option) => <option key={option.id} value={option.id}>{option[labelKey]}</option>)}
+              </Form.Select>
+            </Form.Group>
+          ))}
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" disabled={termCopySaving} onClick={() => setShowTermCopyModal(false)}>Cancel</Button>
+          <Button disabled={termCopySaving} onClick={handleTermCopy}>{termCopySaving ? "Copying..." : "Copy Without Dates / Times"}</Button>
         </Modal.Footer>
       </Modal>
 
