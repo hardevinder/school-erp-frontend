@@ -1,0 +1,42 @@
+.transport-dashboard { color: var(--edb-text, #243545); }
+.transport-dashboard > .container-fluid { max-width: 1600px; }
+.transport-dashboard .transport-header { border: 1px solid var(--edb-border, #dce5e9); border-top: 4px solid #168475; }
+.transport-dashboard .btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; }
+.transport-dashboard a:focus-visible, .bus-management-page button:focus-visible { outline: 3px solid #168475; outline-offset: 3px; }
+.transport-shortcuts > div { display: flex; }
+.transport-dashboard .transport-shortcut { background: var(--edb-surface, #fff); color: var(--edb-text, #243545); border: 1px solid var(--edb-border, #dce5e9); transition: border-color .15s ease; }
+.transport-dashboard .transport-shortcut:hover { border-color: #168475; background: var(--edb-dashboard-bg, #f2f8f7); }
+.transport-shortcut > span { flex-shrink: 0; background: #e4f4ef !important; color: #126d60; }
+.transport-shortcut > .text-start { min-width: 0; overflow-wrap: anywhere; }
+.transport-shortcut .small { font-size: .78rem; line-height: 1.5; }
+.transport-metrics > div > a { display: block; height: 100%; }
+.transport-metrics .card { border: 1px solid var(--edb-border, #dce5e9) !important; background: var(--edb-surface, #fff) !important; }
+.transport-metrics .card-body { padding: 18px; }
+.transport-metrics .card-body > .mt-3, .transport-metrics .badge { display: none; }
+.transport-metrics .display-6 { font-size: 1.9rem; margin-block: 8px; }
+.transport-dashboard .card-header > .fw-semibold { flex-wrap: wrap; }
+@media (max-width: 767.98px) {
+  .transport-dashboard > .container-fluid { padding: 16px 12px max(24px, env(safe-area-inset-bottom)) !important; }
+  .transport-dashboard h1 { font-size: 1.35rem; }
+  .transport-controls { width: 100%; }
+  .transport-controls > div { width: 100%; }
+  .transport-controls .form-control { flex: 1; min-width: 0; min-height: 44px; font-size: 16px; }
+  .transport-controls > .btn { flex: 1; font-size: .8rem; }
+  .transport-shortcuts, .transport-metrics { --bs-gutter-x: 12px; --bs-gutter-y: 12px; }
+  .transport-shortcuts > div, .transport-metrics > div { width: 50%; }
+  .transport-dashboard .transport-shortcut { flex-direction: column; align-items: flex-start !important; gap: 10px !important; padding: 14px !important; }
+  .transport-shortcut > .ms-auto { display: none; }
+  .transport-shortcut .fw-semibold { font-size: .9rem; }
+  .transport-metrics .card-body { padding: 14px; }
+  .transport-metrics .text-uppercase { font-size: .7rem; }
+  .transport-dashboard .card-body.p-4 { padding: 16px !important; }
+  .transport-dashboard .card-body .d-flex { flex-wrap: wrap; }
+  .transport-assignments thead { display: none; }
+  .transport-assignments table, .transport-assignments tbody { display: block; width: 100%; }
+  .transport-assignments tr { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px; padding: 14px; border: 1px solid var(--edb-border, #dce5e9); border-radius: 12px; }
+  .transport-assignments td { display: block; padding: 0; border: 0; overflow-wrap: anywhere; font-size: .87rem; }
+  .transport-assignments td::before { content: attr(data-label); display: block; color: var(--edb-muted-text, #687583); font-size: .72rem; margin-bottom: 3px; }
+  .transport-assignments td:first-child { display: none; }
+  .transport-assignments td:last-child, .transport-assignments td[colspan] { display: block; grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) { .transport-dashboard * { transition: none !important; animation: none !important; } }

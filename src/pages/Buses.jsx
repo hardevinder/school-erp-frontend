@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import api from "../api";
 import Swal from "sweetalert2";
 import "./Transportation.css";
+import "./BusesMobile.css";
 import BusRouteMapModal from "./BusRouteMapModal";
 
 /* ---------------- role helpers ---------------- */
@@ -55,11 +56,11 @@ const modalCss = `
     .busModal .bus-field{
       width:100%;
       padding:10px 10px;
-      border:1px solid rgba(0,0,0,.15);
+      border:1px solid color-mix(in srgb, var(--edb-border) 15%, transparent);
       border-radius:10px;
       outline:none;
     }
-    .busModal .bus-field:focus{ border-color: rgba(13,110,253,.55); box-shadow: 0 0 0 .2rem rgba(13,110,253,.15); }
+    .busModal .bus-field:focus{ border-color: color-mix(in srgb, var(--edb-primary) 55%, transparent); box-shadow: 0 0 0 .2rem var(--edb-shell-shadow); }
     .busModal .bus-box{
       max-height: 70vh;
       overflow:auto;
@@ -436,12 +437,12 @@ const Buses = () => {
   };
 
   return (
-    <div className="container mt-4">
-      <div className="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+    <div className="container mt-4 bus-management-page">
+      <div className="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2 bus-page-heading">
         <div>
           <h1 className="m-0">Bus Management</h1>
           <div className="text-muted" style={{ marginTop: 4 }}>
-            Manage fleet + assign driver/conductor.
+            Your fleet, routes and crew in one place.
           </div>
 
           <div className="d-flex flex-wrap gap-2 mt-2">
@@ -449,11 +450,11 @@ const Buses = () => {
             {badge(`Active: ${stats.active}`, "success")}
             {badge(`With Driver: ${stats.withDriver}`, "primary")}
             {badge(`With Conductor: ${stats.withConductor}`, "warning")}
-            {busy ? badge("Updating…", "info") : badge("Live", "success")}
+            {busy ? badge("Updating…", "info") : null}
           </div>
         </div>
 
-        <div className="d-flex gap-2 flex-wrap">
+        <div className="d-flex gap-2 flex-wrap bus-top-actions">
           <button
             className="btn btn-outline-secondary"
             onClick={() => {
@@ -488,12 +489,13 @@ const Buses = () => {
         </div>
       ) : null}
 
-      <div className="d-flex flex-wrap gap-2 align-items-center mb-3">
+      <div className="d-flex flex-wrap gap-2 align-items-center mb-3 bus-filter-bar">
         <input
-          type="text"
+          type="search"
+          aria-label="Search buses by number, registration or crew"
           className="form-control"
           style={{ maxWidth: 420 }}
-          placeholder="Search bus no, reg no, driver name/id, conductor name/id…"
+          placeholder="Search bus, registration or crew…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -503,7 +505,7 @@ const Buses = () => {
           <span>Active only</span>
         </label>
 
-        <div className="ms-auto text-muted small">
+        <div className="ms-auto text-muted small bus-staff-summary">
           Staff loaded:{" "}
           <b>
             {staffOptions.drivers.length} drivers · {staffOptions.conductors.length} conductors
@@ -516,7 +518,12 @@ const Buses = () => {
         </div>
       </div>
 
-      <div className="table-responsive">
+      <div className="bus-results-summary" role="status">
+        <span>{loading.buses ? "Updating fleet…" : `${filtered.length} of ${buses.length} buses`}</span>
+        {(search || activeOnly) && <button type="button" className="btn btn-sm btn-link" onClick={() => { setSearch(""); setActiveOnly(false); }}>Clear filters</button>}
+      </div>
+
+      <div className="table-responsive bus-desktop-table">
         <table className="table table-striped align-middle">
           <thead>
             <tr>
@@ -595,6 +602,53 @@ const Buses = () => {
             )}
           </tbody>
         </table>
+      </div>
+
+      {/* Mobile-only cards keep all actions accessible without horizontal table scrolling. */}
+      <div className="bus-mobile-list" aria-label="Buses list">
+        {busy ? (
+          <div className="bus-mobile-empty" role="status">Loading buses…</div>
+        ) : filtered.length === 0 ? (
+          <div className="bus-mobile-empty"><i className="bi bi-bus-front fs-2 d-block mb-2" aria-hidden="true" /><strong>{buses.length ? "No matching buses" : "Your fleet starts here"}</strong><p className="mb-0 mt-2">{buses.length ? "Try another search or clear your filters." : "Add a bus to manage its route and crew."}</p></div>
+        ) : filtered.map((bus) => {
+          const driverInfo = staffByUserId.get(Number(bus.driver_user_id));
+          const conductorInfo = staffByUserId.get(Number(bus.conductor_user_id));
+          return (
+            <article className="bus-mobile-card" key={bus.id}>
+              <div className="bus-mobile-card-header">
+                <div className="bus-mobile-title">
+                  <span className="bus-mobile-icon" aria-hidden="true"><i className="bi bi-bus-front" /></span>
+                  <div>
+                    <h2>{safeStr(bus.bus_no) || `Bus #${bus.id}`}</h2>
+                    <div className="bus-mobile-reg">{safeStr(bus.reg_no) || "Registration not set"}</div>
+                  </div>
+                </div>
+                {badge(bus.active === false ? "Inactive" : "Active", bus.active === false ? "secondary" : "success")}
+              </div>
+              <div className="bus-mobile-details">
+                <div><span className="bus-mobile-label">Driver</span><strong>{driverInfo?.name || (bus.driver_user_id ? `User ${bus.driver_user_id}` : "Not assigned")}</strong>{driverInfo?.user_status === "disabled" && badge("User disabled", "danger")}{driverInfo?.staff_status === "inactive" && badge("Staff inactive", "secondary")}</div>
+                <div><span className="bus-mobile-label">Conductor</span><strong>{conductorInfo?.name || (bus.conductor_user_id ? `User ${bus.conductor_user_id}` : "Not assigned")}</strong>{conductorInfo?.user_status === "disabled" && badge("User disabled", "danger")}{conductorInfo?.staff_status === "inactive" && badge("Staff inactive", "secondary")}</div>
+                <div><span className="bus-mobile-label">Capacity</span><strong>{bus.capacity ?? "—"}</strong></div>
+                <div><span className="bus-mobile-label">Bus ID</span><strong>#{bus.id}</strong></div>
+              </div>
+              <div className="bus-mobile-actions">
+                <button type="button" className="btn btn-success" onClick={() => setRouteMapBus(bus)}>
+                  <i className="bi bi-map me-2" aria-hidden="true" />Route Map
+                </button>
+                {canManage && (
+                  <button type="button" className="btn btn-outline-primary" onClick={() => handleEdit(bus)}>
+                    <i className="bi bi-pencil-square me-2" aria-hidden="true" />Edit Bus
+                  </button>
+                )}
+                {isSuperadmin && (
+                  <button type="button" className="btn btn-link text-danger bus-mobile-delete" onClick={() => handleDelete(bus.id, bus.bus_no)} disabled={busy}>
+                    Delete bus
+                  </button>
+                )}
+              </div>
+            </article>
+          );
+        })}
       </div>
 
       {/* Bootstrap Icons */}

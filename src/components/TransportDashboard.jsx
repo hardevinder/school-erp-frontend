@@ -2,6 +2,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import api from "../api";
+import "./TransportDashboard.css";
+import TransportFeeOverview from "./TransportFeeOverview";
 
 /* ---------------- Roles helper ---------------- */
 const getRoleFlags = () => {
@@ -110,7 +112,7 @@ const StatPill = ({ label, value, tone = "secondary", to }) => {
         alignItems: "center",
         gap: 8,
         padding: "10px 12px",
-        border: "1px solid rgba(0,0,0,.06)",
+        border: "1px solid color-mix(in srgb, var(--edb-border) 6%, transparent)",
       }}
       title={label}
     >
@@ -181,6 +183,36 @@ const Tile = ({ title, value, variant = "secondary", hint, to, onClick }) => {
 export default function TransportDashboard() {
   const navigate = useNavigate();
   const { roles, isAdmin, isSuperadmin, isAccounts, isTransport, isDriver, isConductor } = useMemo(getRoleFlags, []);
+
+  const storedPermissions = useMemo(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem("permissions") || "[]");
+      return new Set(
+        (Array.isArray(raw) ? raw : [])
+          .map((p) =>
+            String(typeof p === "string" ? p : p?.slug || "")
+              .trim()
+              .toLowerCase()
+          )
+          .filter(Boolean)
+      );
+    } catch {
+      return new Set();
+    }
+  }, []);
+
+  const canViewTransportFees =
+    isAdmin ||
+    isSuperadmin ||
+    isAccounts ||
+    storedPermissions.has("transport_fee_view");
+
+  const canCollectTransportFees =
+    isAdmin ||
+    isSuperadmin ||
+    isAccounts ||
+    storedPermissions.has("transport_fee_collect");
+
   const canViewLiveTracking = roles.includes("transport") || isAdmin || isSuperadmin;
 
   // who can use transport dashboard page
@@ -199,6 +231,8 @@ export default function TransportDashboard() {
   });
 
   // State
+  const [transportIntelligence, setTransportIntelligence] = useState(null);
+  const [intelligenceError, setIntelligenceError] = useState("");
   const [routes, setRoutes] = useState([]);
   const [buses, setBuses] = useState([]);
   const [recentAssignments, setRecentAssignments] = useState([]);
@@ -318,6 +352,13 @@ export default function TransportDashboard() {
 
   // KPI: Students with transport (fallback)
   const [studentsWithTransportCount, setStudentsWithTransportCount] = useState(0);
+  const [transportFinance, setTransportFinance] = useState({
+    expected: 0,
+    received: 0,
+    pending: 0,
+    studentsPending: 0,
+    heads: [],
+  });
 
   const fetchStudentsWithTransport = useCallback(async () => {
     if (!canUse) return;
@@ -354,6 +395,73 @@ export default function TransportDashboard() {
       setLoading((s) => ({ ...s, students: false }));
     }
   }, [canUse, sessionCfg]);
+
+  const fetchTransportFinance = useCallback(async () => {
+    if (!canViewTransportFees) {
+      setTransportFinance({
+        expected: 0,
+        received: 0,
+        pending: 0,
+        studentsPending: 0,
+        heads: [],
+      });
+      return;
+    }
+
+    try {
+      const res = await api.get("/transport/pending-per-head", {
+        params: { includeZeroPending: true },
+      });
+      const list = asArray(res.data);
+      const byHead = new Map();
+      let expected = 0;
+      let received = 0;
+      let pending = 0;
+      let studentsPending = 0;
+
+      (Array.isArray(list) ? list : []).forEach((student) => {
+        let hasPending = false;
+
+        (student.heads || []).forEach((head) => {
+          const due = Number(head.due || 0);
+          const paid = Number(head.paid ?? head.received ?? 0);
+          const left = Number(head.pending || 0);
+
+          expected += due;
+          received += paid;
+          pending += left;
+          if (left > 0) hasPending = true;
+
+          const id = String(
+            head.fee_heading_id || head.fee_heading_name || "Transport"
+          );
+          const prev = byHead.get(id) || {
+            name: head.fee_heading_name || "Transport Fee",
+            expected: 0,
+            received: 0,
+            pending: 0,
+          };
+
+          prev.expected += due;
+          prev.received += paid;
+          prev.pending += left;
+          byHead.set(id, prev);
+        });
+
+        if (hasPending) studentsPending += 1;
+      });
+
+      setTransportFinance({
+        expected,
+        received,
+        pending,
+        studentsPending,
+        heads: [...byHead.values()].sort((a, b) => b.expected - a.expected),
+      });
+    } catch (e) {
+      console.error("fetchTransportFinance error:", e);
+    }
+  }, [canViewTransportFees]);
 
   // Staff counts
   const fetchStaffCounts = useCallback(async () => {
@@ -439,6 +547,17 @@ export default function TransportDashboard() {
     }
   }, [canViewLiveTracking]);
 
+  const fetchTransportIntelligence = useCallback(async () => {
+    if (!canViewLiveTracking) return;
+    try {
+      const response = await api.get("/bus-trips/intelligence/briefing");
+      setTransportIntelligence(response.data);
+      setIntelligenceError("");
+    } catch (e) {
+      setIntelligenceError(e?.response?.data?.message || "Transport briefing unavailable");
+    }
+  }, [canViewLiveTracking]);
+
   const refreshAll = useCallback(() => {
     fetchRoutes();
     fetchBuses();
@@ -446,7 +565,9 @@ export default function TransportDashboard() {
     fetchStudentsWithTransport();
     fetchStaffCounts();
     fetchLiveTrackingCounts();
-  }, [fetchRoutes, fetchBuses, fetchRecentAssignments, fetchStudentsWithTransport, fetchStaffCounts, fetchLiveTrackingCounts]);
+    fetchTransportFinance();
+    fetchTransportIntelligence();
+  }, [fetchRoutes, fetchBuses, fetchRecentAssignments, fetchStudentsWithTransport, fetchStaffCounts, fetchLiveTrackingCounts, fetchTransportFinance, fetchTransportIntelligence]);
 
   useEffect(() => {
     if (!canUse) return;
@@ -498,7 +619,7 @@ export default function TransportDashboard() {
         label: "Transport Routes",
         icon: "bi-signpost-split",
         href: "/transportations",
-        gradient: "linear-gradient(135deg, #0ea5e9, #0369a1)",
+        gradient: "linear-gradient(135deg, var(--edb-primary), var(--edb-primary-dark))",
         desc: `Routes: ${routeKpis.total} · Fine: ${routeKpis.withFine}`,
         show: isTransport || isAdmin || isSuperadmin || isAccounts,
       },
@@ -506,7 +627,7 @@ export default function TransportDashboard() {
         label: "Buses",
         icon: "bi-bus-front",
         href: "/buses",
-        gradient: "linear-gradient(135deg, #22c55e, #16a34a)",
+        gradient: "linear-gradient(135deg, var(--edb-primary), var(--edb-primary-dark))",
         desc: `Total: ${busKpis.total} · Active: ${busKpis.active}`,
         show: isTransport || isAdmin || isSuperadmin || isAccounts,
       },
@@ -514,7 +635,7 @@ export default function TransportDashboard() {
         label: "Live Operations",
         icon: "bi-arrow-left-right",
         href: "/transport-live-operations",
-        gradient: "linear-gradient(135deg, #0f766e, #0f4c81)",
+        gradient: "linear-gradient(135deg, var(--edb-primary), var(--edb-primary-dark))",
         desc: "Temporary bus/driver override & delay alerts",
         show: isTransport || isAdmin || isSuperadmin,
       }, // EDUBRIDGE_TRANSPORT_LIVE_OPS_DASHBOARD_TILE_V1
@@ -522,7 +643,7 @@ export default function TransportDashboard() {
         label: "Assign Students",
         icon: "bi-person-check",
         href: "/student-transport-assignments",
-        gradient: "linear-gradient(135deg, #6366f1, #4338ca)",
+        gradient: "linear-gradient(135deg, var(--edb-primary), var(--edb-primary-dark))",
         desc: `Live: ${studentsWithTransportCount} students`,
         show: isTransport || isAdmin || isSuperadmin || isAccounts,
       },
@@ -530,23 +651,47 @@ export default function TransportDashboard() {
         label: "Transport Fee Overrides",
         icon: "bi-cash-coin",
         href: "/student-transport-fee-head-amounts",
-        gradient: "linear-gradient(135deg, #8b5cf6, #6d28d9)",
+        gradient: "linear-gradient(135deg, var(--edb-primary), var(--edb-primary-dark))",
         desc: "Student-wise fee head transport override",
+        show: isTransport || isAdmin || isSuperadmin || isAccounts,
+      },
+      {
+        label: "Fuel Control",
+        icon: "bi-fuel-pump",
+        href: "/transport-expenses",
+        gradient: "linear-gradient(135deg, #0f766e, #115e59)",
+        desc: "Driver refills, odometer/slip scans, mismatch and approvals",
         show: isTransport || isAdmin || isSuperadmin || isAccounts,
       },
       {
         label: "Transport Expenses",
         icon: "bi-receipt-cutoff",
         href: "/transport-expenses",
-        gradient: "linear-gradient(135deg, #f97316, #c2410c)",
+        gradient: "linear-gradient(135deg, var(--edb-primary), var(--edb-primary-dark))",
         desc: "Vehicle and route-wise expense management",
         show: isTransport || isAdmin || isSuperadmin || isAccounts,
+      },
+      {
+        label: "Transport Pending",
+        icon: "bi-cash-stack",
+        href: "/reports/transport-summary",
+        gradient: "linear-gradient(135deg, #dc2626, #991b1b)",
+        desc: `Pending: ₹${Math.round(transportFinance.pending).toLocaleString("en-IN")}`,
+        show: canViewTransportFees,
+      },
+      {
+        label: "Collect Transport Fee",
+        icon: "bi-wallet2",
+        href: "/transport-fee-collection",
+        gradient: "linear-gradient(135deg, #16a34a, #166534)",
+        desc: "Transport-only fee collection",
+        show: canCollectTransportFees,
       },
       {
         label: "Drivers / Conductors",
         icon: "bi-person-badge",
         href: "/transport-staff",
-        gradient: "linear-gradient(135deg, #ef4444, #b91c1c)",
+        gradient: "linear-gradient(135deg, var(--edb-primary), var(--edb-primary-dark))",
         desc: `Drivers: ${staffCounts.drivers} · Conductors: ${staffCounts.conductors}`,
         show: isTransport || isAdmin || isSuperadmin || isAccounts,
       },
@@ -556,7 +701,7 @@ export default function TransportDashboard() {
         label: "Live Bus Tracking",
         icon: "bi-geo-alt-fill",
         href: "/live-bus-tracking",
-        gradient: "linear-gradient(135deg, #10b981, #047857)",
+        gradient: "linear-gradient(135deg, var(--edb-primary), var(--edb-primary-dark))",
         desc: `Live: ${liveTrackingCounts.live} · Stale: ${liveTrackingCounts.stale}`,
         show: canViewLiveTracking,
       },
@@ -566,7 +711,7 @@ export default function TransportDashboard() {
         label: "Mark Attendance (Mobile)",
         icon: "bi-check2-square",
         href: "/transport-attendance",
-        gradient: "linear-gradient(135deg, #f59e0b, #b45309)",
+        gradient: "linear-gradient(135deg, var(--edb-primary), var(--edb-primary-dark))",
         desc: "Pickup/Drop marking (Driver/Conductor)",
         show: canMarkMobile,
       },
@@ -576,13 +721,18 @@ export default function TransportDashboard() {
         label: "Attendance Report",
         icon: "bi-clipboard-data",
         href: "/transport-attendance-report",
-        gradient: "linear-gradient(135deg, #14b8a6, #0f766e)",
+        gradient: "linear-gradient(135deg, var(--edb-primary), var(--edb-primary-dark))",
         desc: `Bus-wise present/absent · ${todayYYYYMMDD()}`,
         show: canSeeReport,
       },
     ];
 
-    return links.filter((x) => x.show);
+    const dailyActions = ["/transport-attendance", "/live-bus-tracking", "/buses", "/transportations"];
+    const priority = (href) => {
+      const index = dailyActions.indexOf(href);
+      return index === -1 ? dailyActions.length : index;
+    };
+    return links.filter((x) => x.show).sort((a, b) => priority(a.href) - priority(b.href));
   }, [
     routeKpis.total,
     routeKpis.withFine,
@@ -598,6 +748,9 @@ export default function TransportDashboard() {
     canSeeReport,
     canViewLiveTracking,
     liveTrackingCounts,
+    canViewTransportFees,
+    canCollectTransportFees,
+    transportFinance.pending,
   ]);
 
   /* ---------------- Tiles (UPDATED) ---------------- */
@@ -671,6 +824,8 @@ export default function TransportDashboard() {
     studentsWithTransportCount,
     staffCounts,
     recentAssignments.length,
+    canViewLiveTracking,
+    liveTrackingCounts,
     isTransport,
     isAdmin,
     isSuperadmin,
@@ -690,23 +845,23 @@ export default function TransportDashboard() {
 
   return (
     <div
-      className="dashboard-surface"
+      className="dashboard-surface transport-dashboard"
       style={{
         backgroundImage:
-          "linear-gradient(135deg, rgba(14,165,233,0.10), rgba(34,197,94,0.10), rgba(99,102,241,0.10))",
+          "linear-gradient(135deg, rgba(14,165,233,0.10), rgba(34,197,94,0.10), color-mix(in srgb, var(--edb-primary) 10%, transparent))",
         minHeight: "100vh",
       }}
     >
       <div className="container-fluid px-4 py-3">
         {/* Header */}
-        <div className="rounded-4 p-3 shadow-sm bg-white mb-3">
+        <div className="rounded-4 p-3 shadow-sm bg-white mb-3 transport-header">
           <div className="d-flex flex-wrap align-items-start justify-content-between gap-3">
             <div>
               <div className="d-flex flex-wrap align-items-center gap-2">
-                <h4 className="mb-0 fw-semibold d-flex align-items-center gap-2">
+                <h1 className="h4 mb-0 fw-semibold d-flex align-items-center gap-2">
                   <i className="bi bi-bus-front-fill" style={{ opacity: 0.85 }} />
                   Transport Dashboard
-                </h4>
+                </h1>
 
                 <span className="badge text-bg-light border" title="Selected session">
                   Session: {session}
@@ -749,7 +904,7 @@ export default function TransportDashboard() {
               </div>
             </div>
 
-            <div className="d-flex flex-wrap gap-2 align-items-center">
+            <div className="d-flex flex-wrap gap-2 align-items-center transport-controls">
               {/* Session control */}
               <div className="d-flex align-items-center gap-2">
                 <button
@@ -765,6 +920,7 @@ export default function TransportDashboard() {
                   value={session}
                   onChange={(e) => setSession(e.target.value)}
                   placeholder="2025-26"
+                  aria-label="Academic session"
                 />
                 <button
                   className="btn btn-outline-secondary shadow-sm"
@@ -777,6 +933,7 @@ export default function TransportDashboard() {
 
               <button
                 className={`btn btn-outline-${autoRefresh ? "secondary" : "success"} shadow-sm`}
+                aria-pressed={autoRefresh}
                 onClick={() => setAutoRefresh((v) => !v)}
               >
                 {autoRefresh ? "Pause Auto-Refresh" : "Resume Auto-Refresh"}
@@ -803,13 +960,14 @@ export default function TransportDashboard() {
         ) : null}
 
         {/* Quick Links */}
-        <div className="row g-3 mb-4">
+        <h2 className="h5 mt-4 mb-3">Transport workspace</h2>
+        <div className="row g-3 mb-4 transport-shortcuts">
           {quickLinks.map((q) => (
             <div key={q.label} className="col-12 col-sm-6 col-lg-3">
               <Link
                 to={q.href}
-                className="btn w-100 text-white shadow-sm rounded-4 p-3 d-flex align-items-center gap-3"
-                style={{ backgroundImage: q.gradient, textDecoration: "none" }}
+                className="transport-shortcut btn w-100 shadow-sm rounded-4 p-3 d-flex align-items-center gap-3"
+                style={{ textDecoration: "none" }}
                 state={{ session }}
               >
                 <span
@@ -817,8 +975,8 @@ export default function TransportDashboard() {
                   style={{
                     width: 44,
                     height: 44,
-                    background: "rgba(255,255,255,0.22)",
-                    border: "1px solid rgba(255,255,255,0.25)",
+                    background: "color-mix(in srgb, var(--edb-surface) 22%, transparent)",
+                    border: "1px solid color-mix(in srgb, var(--edb-border) 25%, transparent)",
                   }}
                 >
                   <i className={`bi ${q.icon} fs-4`} />
@@ -835,15 +993,62 @@ export default function TransportDashboard() {
           ))}
         </div>
 
+        {canViewLiveTracking && (
+          <section className="card border-0 shadow-sm rounded-4 mb-3" aria-label="Transport Intelligence">
+            <div className="card-body p-4">
+              <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                <h5 className="fw-semibold mb-0"><i className="bi bi-stars me-2" />EduBridge Transport Intelligence</h5>
+                <span className="badge text-bg-light border">Read-only insights</span>
+              </div>
+              {intelligenceError && <div className="alert alert-warning py-2">{intelligenceError}</div>}
+              {transportIntelligence ? (
+                <>
+                  <p className="mb-3">{transportIntelligence.summary}</p>
+                  <div className="d-flex flex-wrap gap-2 mb-3">
+                    {[
+                      ["Active trips", "activeTrips"], ["Completed today", "completedTrips"],
+                      ["Recent GPS", "liveTrips"], ["GPS needs attention", "staleTrips"],
+                      ["Active routes", "activeRoutes"],
+                    ].map(([label, key]) => (
+                      <span className="badge text-bg-light border p-2" key={key}>
+                        {label}: {transportIntelligence.metrics?.[key] ?? "—"}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="row g-2">
+                    {(transportIntelligence.insights || []).map((item, i) => (
+                      <div className="col-12 col-lg-6" key={`${item.title}-${i}`}>
+                        <div className={`alert alert-${item.tone || "secondary"} h-100 mb-0`}>
+                          <div className="fw-semibold">{item.title}</div>
+                          <div className="small">{item.text}</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <p className="small text-muted mt-3 mb-0">
+                    {transportIntelligence.limitations}
+                    {transportIntelligence.partial ? " Showing the latest 1,000 trips only." : ""}
+                  </p>
+                </>
+              ) : !intelligenceError ? <p className="text-muted mb-0">Loading today's transport briefing…</p> : null}
+            </div>
+          </section>
+        )}
+
+        {canViewTransportFees && (
+          <TransportFeeOverview finance={transportFinance} canCollect={canCollectTransportFees} />
+        )}
+
         {/* KPI tiles */}
-        <div className="row g-3 mb-4">
+        <h2 className="h5 mb-3">Transport at a glance</h2>
+        <div className="row g-3 mb-4 transport-metrics">
           {tiles.map((t, i) => (
             <div key={i} className="col-12 col-sm-6 col-lg-3">
               <Tile
                 title={t.title}
                 value={t.value}
                 variant={t.variant}
-                hint={busy ? "Updating…" : "Click to open"}
+                hint={busy ? "Updating…" : "View details"}
                 to={t.to}
               />
             </div>
@@ -894,7 +1099,7 @@ export default function TransportDashboard() {
                   </div>
                 </div>
 
-                <div className="table-responsive">
+                <div className="table-responsive transport-assignments">
                   <table className="table table-hover align-middle mb-0">
                     <thead className="table-light">
                       <tr>
@@ -920,14 +1125,14 @@ export default function TransportDashboard() {
                       {!loading.assignments &&
                         recentAssignments.map((a, idx) => (
                           <tr key={a.id || idx}>
-                            <td className="text-muted">{idx + 1}</td>
-                            <td className="fw-semibold">{safe(a.student_id)}</td>
-                            <td>{safe(a.pickup_bus_id)}</td>
-                            <td>{safe(a.drop_bus_id)}</td>
-                            <td>{safe(a.pickup_route_id)}</td>
-                            <td>{safe(a.drop_route_id)}</td>
-                            <td className="text-muted">{fmtDate(a.effective_from)}</td>
-                            <td className="text-muted">{fmtDateTime(a.createdAt)}</td>
+                            <td data-label="#" className="text-muted">{idx + 1}</td>
+                            <td data-label="Student ID" className="fw-semibold">{safe(a.student_id)}</td>
+                            <td data-label="Pickup Bus">{safe(a.pickup_bus_id)}</td>
+                            <td data-label="Drop Bus">{safe(a.drop_bus_id)}</td>
+                            <td data-label="Pickup Route">{safe(a.pickup_route_id)}</td>
+                            <td data-label="Drop Route">{safe(a.drop_route_id)}</td>
+                            <td data-label="Effective From" className="text-muted">{fmtDate(a.effective_from)}</td>
+                            <td data-label="Created" className="text-muted">{fmtDateTime(a.createdAt)}</td>
                           </tr>
                         ))}
 
@@ -955,18 +1160,6 @@ export default function TransportDashboard() {
             </div>
           </div>
         ) : null}
-
-        {/* Styles */}
-        <style>{`
-          .card { animation: fadeInUp .45s ease-out; }
-          @keyframes fadeInUp {
-            from { opacity: 0; transform: translateY(10px); }
-            to { opacity: 1; transform: translateY(0); }
-          }
-          code { background: rgba(0,0,0,.04); padding: 2px 6px; border-radius: 8px; }
-          .place-items-center { display: grid; place-items: center; }
-          a:hover .card { transform: translateY(-2px); box-shadow: 0 12px 28px rgba(0,0,0,.10); }
-        `}</style>
 
         {/* Bootstrap Icons */}
         <link

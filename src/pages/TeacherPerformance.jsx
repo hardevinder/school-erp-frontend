@@ -1,5 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import PerformanceBoard from "../components/PerformanceBoard";
+import TeacherScheduleAttendance from "./TeacherScheduleAttendance";
+import TeacherTermAcademicIntelligence from "./TeacherTermAcademicIntelligence";
 import teacherPerformanceApi from "../services/teacherPerformanceApi";
+import TeacherPerformanceRecords, { RECORD_VIEWS } from "../components/TeacherPerformanceRecords";
+import "./TeacherPerformance.css";
 import {
   ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
   BarChart, Bar, PieChart, Pie, Cell,
@@ -22,24 +27,6 @@ const DAY_TYPE_LABELS = {
   EXEMPT: "Exempt",
   OTHER: "Other",
 };
-
-function ScoreRing({ score = 0, delta = 0, provisional = false }) {
-  const s = Number(score || 0);
-  const tone = s >= 85 ? "success" : s >= 70 ? "primary" : s >= 55 ? "warning" : "danger";
-  return (
-    <div className={`card border-${tone} shadow-sm h-100`}>
-      <div className="card-body text-center d-flex flex-column justify-content-center">
-        <div className="text-muted small text-uppercase fw-semibold">Professional Growth Score</div>
-        <div className={`display-3 fw-bold text-${tone}`}>{s.toFixed(1)}</div>
-        <div className="fw-semibold">/ 100</div>
-        <div className={`mt-2 ${Number(delta) > 0 ? "text-success" : Number(delta) < 0 ? "text-danger" : "text-muted"}`}>
-          {Number(delta) > 0 ? "▲" : Number(delta) < 0 ? "▼" : "•"} {Math.abs(Number(delta || 0)).toFixed(1)} from previous snapshot
-        </div>
-        {provisional && <span className="badge text-bg-warning mt-2 align-self-center">Provisional • evidence still building</span>}
-      </div>
-    </div>
-  );
-}
 
 function componentCalculation(c) {
   const m = c?.metrics || {};
@@ -182,7 +169,7 @@ function ComponentDetailsModal({ component: c, onClose }) {
   </>;
 }
 
-function ComponentCard({ c, onOpen }) {
+function ComponentCard({ c, onOpen, onRecords }) {
   const score = c?.score == null ? null : Number(c.score);
   const tone = score == null ? "secondary" : score >= 85 ? "success" : score >= 70 ? "primary" : score >= 55 ? "warning" : "danger";
   return (
@@ -190,7 +177,7 @@ function ComponentCard({ c, onOpen }) {
       <div className="card-body d-flex flex-column">
         <div className="d-flex justify-content-between gap-2">
           <div>
-            <div className="fw-semibold">{c.label}</div>
+            {RECORD_VIEWS.some(view => view.kind === c.code) ? <button type="button" className="performance-count-link fw-semibold" onClick={() => onRecords(c.code)}>{c.label}</button> : <div className="fw-semibold">{c.label}</div>}
             <div className="small text-muted">Weight {Number(c.weight || 0).toFixed(0)}%</div>
           </div>
           <span className={`badge text-bg-${tone} align-self-start`}>{score == null ? "N/A" : score.toFixed(1)}</span>
@@ -200,32 +187,14 @@ function ComponentCard({ c, onOpen }) {
         </div>
         {!!c?.reasons?.length && <div className="small text-muted mt-3">{c.reasons[0]}</div>}
         {!!c?.metrics && <div className="small mt-2 text-secondary">{Object.entries(c.metrics).slice(0, 3).map(([k, v]) => <span className="me-3" key={k}><b>{String(k).replaceAll("_", " ")}:</b> {String(v)}</span>)}</div>}
-        <button type="button" className="btn btn-sm btn-link px-0 mt-auto pt-3 text-decoration-none text-start" onClick={() => onOpen?.(c)}>
-          View details / How calculated →
-        </button>
+        <div className="d-flex flex-wrap gap-3 mt-auto pt-3">
+          {RECORD_VIEWS.some(view => view.kind === c.code) && <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => onRecords(c.code)}>View records →</button>}
+          <button type="button" className="btn btn-sm btn-link px-0 text-decoration-none" onClick={() => onOpen?.(c)}>How calculated</button>
+        </div>
       </div>
     </div>
   );
 }
-
-function TrendStrip({ rows = [] }) {
-  if (!rows.length) return <div className="text-muted small">Trend will build as daily snapshots are saved.</div>;
-  const min = Math.min(...rows.map((r) => Number(r.overall_score || 0)), 50);
-  const max = 100;
-  return (
-    <div className="d-flex align-items-end gap-1" style={{ minHeight: 110, overflowX: "auto" }}>
-      {rows.map((r) => {
-        const value = Number(r.overall_score || 0);
-        const h = 18 + ((value - min) / Math.max(1, max - min)) * 75;
-        return <div key={`${r.snapshot_date}-${r.id}`} title={`${r.snapshot_date}: ${value.toFixed(1)}`} className="text-center" style={{ minWidth: 24 }}>
-          <div className="bg-primary rounded-top mx-auto" style={{ width: 14, height: Math.max(8, h) }} />
-          <div className="text-muted" style={{ fontSize: 9, transform: "rotate(-45deg)", marginTop: 10 }}>{String(r.snapshot_date).slice(5)}</div>
-        </div>;
-      })}
-    </div>
-  );
-}
-
 
 function MetricTile({ label, value, note, tone = "primary" }) {
   return <div className="col-6 col-xl-3"><div className="card border-0 shadow-sm h-100"><div className="card-body">
@@ -289,7 +258,7 @@ function TeachingResultAnalytics({ analytics }) {
             <YAxis domain={[0, 100]} unit="%" />
             <Tooltip formatter={(v, n)=>[`${Number(v).toFixed(1)}%`, n === 'average' ? 'Class Average' : 'Pass Rate']} labelFormatter={(label, payload)=>`${label}${payload?.[0]?.payload?.date ? ` • ${payload[0].payload.date}` : ''}`} />
             <Legend />
-            <Line type="monotone" dataKey="average" name="Class Average" stroke="#0d6efd" strokeWidth={3} dot={{r: 5}} activeDot={{r: 7}} />
+            <Line type="monotone" dataKey="average" name="Class Average" stroke="var(--edb-primary-text)" strokeWidth={3} dot={{r: 5}} activeDot={{r: 7}} />
             <Line type="monotone" dataKey="pass_percent" name="Pass Rate" stroke="#198754" strokeWidth={2} strokeDasharray="5 4" dot={{r: 4}} />
           </LineChart>
         </ResponsiveContainer>
@@ -298,7 +267,7 @@ function TeachingResultAnalytics({ analytics }) {
     </div></div>
 
     <div className="row g-3 mb-3">
-      <div className="col-xl-7"><div className="card border-0 shadow-sm h-100"><div className="card-body"><h5>Class / Subject Comparison</h5><div className="small text-muted mb-2">Growth points and teaching-result score across assigned groups.</div><div style={{height: 280}}><ResponsiveContainer width="100%" height="100%"><BarChart data={groupChart} margin={{top: 10,right: 20,left: 0,bottom: 60}}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" angle={-20} textAnchor="end" height={80} interval={0} tick={{fontSize: 10}} /><YAxis /><Tooltip /><Legend /><Bar dataKey="growth" name="Growth points" fill="#20c997" radius={[5,5,0,0]} /><Bar dataKey="score" name="Teaching score" fill="#6f42c1" radius={[5,5,0,0]} /></BarChart></ResponsiveContainer></div></div></div></div>
+      <div className="col-xl-7"><div className="card border-0 shadow-sm h-100"><div className="card-body"><h5>Class / Subject Comparison</h5><div className="small text-muted mb-2">Learning growth in percentage points across assigned groups.</div><div style={{height: 280}}><ResponsiveContainer width="100%" height="100%"><BarChart data={groupChart} margin={{top: 10,right: 20,left: 0,bottom: 60}}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" angle={-20} textAnchor="end" height={80} interval={0} tick={{fontSize: 10}} /><YAxis label={{value: "Growth (points)", angle: -90, position: "insideLeft", style: {fontSize: 11}}} /><Tooltip formatter={v => [`${Number(v).toFixed(1)} points`, "Learning growth"]} /><Bar dataKey="growth" name="Learning growth" fill="#20c997" radius={[5,5,0,0]} /></BarChart></ResponsiveContainer></div><div className="small text-muted">Teaching-result scores are shown separately from learning growth (different units).</div><div className="tp-teaching-scores">{groupChart.map(g => <div key={g.name}><span>{g.name}</span><strong>{Number(g.score).toFixed(1)}/100</strong></div>)}</div></div></div></div>
       <div className="col-xl-5"><div className="card border-0 shadow-sm h-100"><div className="card-body"><h5>Student Progress Mix</h5><div className="small text-muted mb-2">{selected?.class_name}{selected?.section_name ? `-${selected.section_name}` : ''} • {selected?.subject_name}</div><div style={{height: 240}}><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={distribution} dataKey="value" nameKey="name" innerRadius={55} outerRadius={90} paddingAngle={3} label={({name,value})=>`${name}: ${value}`}>{distribution.map((entry)=><Cell key={entry.name} fill={entry.fill} />)}</Pie><Tooltip /></PieChart></ResponsiveContainer></div><div className="small text-muted text-center">Evidence coverage {Number(selected?.evidence_coverage || 0).toFixed(1)}% • {Number(selected?.matched_students || 0)} matched students</div></div></div></div>
     </div>
 
@@ -315,6 +284,11 @@ export default function TeacherPerformance() {
   const [month, setMonth] = useState(currentMonth());
   const [dashboard, setDashboard] = useState(null);
   const [detailComponent, setDetailComponent] = useState(null);
+  const [recordKind, setRecordKind] = useState(null);
+  const dashboardRequest = useRef(0);
+  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [lastUpdated, setLastUpdated] = useState(null);
+  const [refreshError, setRefreshError] = useState("");
   const [trend, setTrend] = useState([]);
   const [team, setTeam] = useState([]);
   const [weights, setWeights] = useState([]);
@@ -337,19 +311,24 @@ export default function TeacherPerformance() {
   const selectedTeacher = useMemo(() => teachers.find((t) => String(t.id) === String(selectedTeacherId)) || dashboard?.teacher || null, [teachers, selectedTeacherId, dashboard]);
   const weightTotal = useMemo(() => weights.reduce((s, w) => s + (w.enabled === false ? 0 : Number(w.weight_percent || 0)), 0), [weights]);
 
-  const loadDashboard = useCallback(async (tid = selectedTeacherId) => {
+  useEffect(() => { setRecordKind(null); setDetailComponent(null); }, [selectedTeacherId, month]);
+
+  const loadDashboard = useCallback(async (tid = selectedTeacherId, background = false) => {
     if (!tid) return;
+    const request = ++dashboardRequest.current;
     const params = { month };
     if (isManager) params.teacher_user_id = tid;
-    const [d, t] = await Promise.all([
-      isManager ? teacherPerformanceApi.dashboard(params) : teacherPerformanceApi.myDashboard(params),
-      teacherPerformanceApi.trend({ ...params, period_key: month, limit: 40 }),
-    ]);
+    const d = await (isManager ? teacherPerformanceApi.dashboard(params) : teacherPerformanceApi.myDashboard(params));
+    if (request !== dashboardRequest.current) return;
+    // The dashboard saves a snapshot; fetch history after that write completes.
+    const t = await teacherPerformanceApi.trend({ ...params, monthly: 6 });
+    if (request !== dashboardRequest.current) return;
     setDashboard(d.data?.data || null);
-    setDetailComponent(null);
+    if (!background) setDetailComponent(null);
+    setLastUpdated(new Date());
+    setRefreshError("");
     setTrend(t.data?.snapshots || []);
-    setAiInsight("");
-    setAiSource("");
+    if (!background) { setAiInsight(""); setAiSource(""); }
   }, [isManager, month, selectedTeacherId]);
 
   const loadManagerData = useCallback(async (tid = selectedTeacherId) => {
@@ -391,13 +370,30 @@ export default function TeacherPerformance() {
 
   useEffect(() => {
     if (!cap?.user_id || !selectedTeacherId) return;
+    let active = true;
+    setDashboard(null);
     (async () => {
       setBusy(true); setError("");
-      try { await loadDashboard(selectedTeacherId); await loadManagerData(selectedTeacherId); }
-      catch (e) { setError(errMsg(e)); }
-      finally { setBusy(false); }
+      try { await loadDashboard(selectedTeacherId); if (active) await loadManagerData(selectedTeacherId); }
+      catch (e) { if (active) setError(errMsg(e)); }
+      finally { if (active) setBusy(false); }
     })();
+    return () => { active = false; dashboardRequest.current += 1; };
   }, [cap?.user_id, selectedTeacherId, month, loadDashboard, loadManagerData]);
+
+  useEffect(() => {
+    if (!autoRefresh || !selectedTeacherId || !cap?.user_id || tab !== "dashboard" || busy) return;
+    let active = true;
+    let inFlight = false;
+    const timer = window.setInterval(async () => {
+      if (document.hidden || inFlight) return;
+      inFlight = true;
+      try { await loadDashboard(selectedTeacherId, true); }
+      catch (e) { if (active) setRefreshError("Refresh failed. Showing the last successful update. " + errMsg(e)); }
+      finally { inFlight = false; }
+    }, 60000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [autoRefresh, selectedTeacherId, cap?.user_id, tab, busy, loadDashboard]);
 
   const loadTeam = async () => {
     if (!isManager) return;
@@ -489,19 +485,19 @@ export default function TeacherPerformance() {
   if (busy && !cap?.user_id) return <div className="container py-5 text-center"><div className="spinner-border" /></div>;
 
   return (
-    <div className="container-fluid py-4">
+    <div className="container-fluid py-4 teacher-performance">
       <div className="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
         <div>
-          <h2 className="mb-1">Teacher Performance Intelligence</h2>
+          <div className="performance-eyebrow">TEACHING · EVIDENCE · GROWTH</div><h2 className="mb-1">Teacher Performance Board</h2>
           <div className="text-muted">Evidence-based professional growth score • automatic ERP checks • transparent reasons • AI explanation</div>
         </div>
         <div className="d-flex gap-2 flex-wrap">
-          <input type="month" className="form-control" value={month} onChange={(e) => setMonth(e.target.value)} style={{ width: 170 }} />
-          {isManager && <select className="form-select" value={selectedTeacherId} onChange={(e) => setTeacherId(e.target.value)} style={{ minWidth: 260 }}>
+          <input type="month" aria-label="Performance month" max={currentMonth()} className="form-control" value={month} onChange={(e) => setMonth(e.target.value)} style={{ width: 170 }} />
+          {isManager && <select aria-label="Select teacher" className="form-select" value={selectedTeacherId} onChange={(e) => setTeacherId(e.target.value)} style={{ minWidth: 260 }}>
             {teachers.map((t) => <option key={t.id} value={t.id}>{t.name} {t.designation ? `• ${t.designation}` : ""}</option>)}
           </select>}
           <button className="btn btn-outline-dark" onClick={downloadPdf} disabled={!dashboard}>PDF</button>
-          <button className="btn btn-primary" onClick={() => loadDashboard(selectedTeacherId)} disabled={busy}>Refresh Score</button>
+          <button className="btn btn-primary" onClick={async () => { setBusy(true); setError(""); try { await loadDashboard(selectedTeacherId); } catch (e) { setError(errMsg(e)); } finally { setBusy(false); } }} disabled={busy}>Refresh Score</button>
         </div>
       </div>
 
@@ -512,16 +508,17 @@ export default function TeacherPerformance() {
         {[['dashboard','Performance'],['team','Team Overview'],['weights','Weightage'],['overrides','Teacher Day Overrides'],['manual','Duties / Achievements / Manual Score']].map(([k,l]) => <li className="nav-item" key={k}><button className={`nav-link ${tab===k?'active':''}`} onClick={() => { setTab(k); if(k==='team' && !team.length) loadTeam(); }}>{l}</button></li>)}
       </ul>}
 
-      {(!isManager || tab === "dashboard") && dashboard && <>
+      {busy && <div role="status" className="text-muted mb-3"><span className="spinner-border spinner-border-sm me-2" />Updating performance…</div>}
+      {(!isManager || tab === "dashboard") && dashboard && !busy && <>
+        <PerformanceBoard dashboard={dashboard} teacher={selectedTeacher} trend={trend} autoRefresh={autoRefresh} onToggleRefresh={() => setAutoRefresh(value => !value)} lastUpdated={lastUpdated} refreshError={refreshError} onComponent={setDetailComponent} />
         <div className="row g-3 mb-4">
-          <div className="col-xl-3"><ScoreRing score={dashboard.overall_score} delta={dashboard.delta_from_previous_snapshot} provisional={dashboard.provisional} /></div>
-          <div className="col-xl-9">
+          <div className="col-12">
             <div className="card border-0 shadow-sm h-100"><div className="card-body">
               <div className="d-flex justify-content-between flex-wrap gap-2"><div><h5 className="mb-1">{selectedTeacher?.name || dashboard.teacher?.name}</h5><div className="text-muted">{selectedTeacher?.designation || dashboard.teacher?.designation} • {dashboard.period?.start} to {dashboard.period?.end}</div></div><div className="text-end"><div className="small text-muted">Evidence coverage</div><div className="h5">{Number(dashboard.coverage_percent || 0).toFixed(1)}%</div></div></div>
               <hr />
               <div className="row g-2 small">
                 <div className="col-md-3"><b>Teaching records expected:</b><br />{dashboard.context?.teaching_records_expected ?? 0}</div>
-                <div className="col-md-3"><b>Timetable assignments:</b><br />{dashboard.context?.timetable_assignments ?? 0}</div>
+                <div className="col-md-3"><button type="button" className="performance-count-link" onClick={() => setRecordKind("TIMETABLE")}><b>Timetable assignments ↗</b><br />{dashboard.context?.timetable_assignments ?? 0}</button></div>
                 <div className="col-md-3"><b>Teacher-specific exceptions:</b><br />{dashboard.context?.teacher_day_overrides ?? 0}</div>
                 <div className="col-md-3"><b>Calendar non-teaching days:</b><br />{dashboard.context?.school_or_calendar_non_teaching_days ?? 0}</div>
               </div>
@@ -529,11 +526,17 @@ export default function TeacherPerformance() {
             </div></div>
           </div>
         </div>
+        <section className="performance-explore mb-4" aria-labelledby="explore-records-heading">
+          <h5 id="explore-records-heading" className="mb-1">Explore records</h5>
+          <p className="small text-muted mb-3">Open {selectedTeacher?.name || dashboard.teacher?.name}'s records for {month}. Select a card below to see the entries behind the score.</p>
+          <div className="performance-record-grid">{RECORD_VIEWS.map(view => <button type="button" key={view.kind} className="performance-record-link" onClick={() => setRecordKind(view.kind)}><i className={`bi bi-${view.icon}`} aria-hidden="true" /><span><strong>{view.label}</strong><small className="text-muted">{view.hint}</small></span></button>)}</div>
+        </section>
+        <div className="row g-3 mb-4">{(dashboard.components || []).map((c) => <div className="col-md-6 col-xxl-4" key={c.code}><ComponentCard c={c} onOpen={setDetailComponent} onRecords={setRecordKind} /></div>)}</div>
+        <TeacherScheduleAttendance teacherId={selectedTeacherId} month={month} isManager={isManager} />
+        <TeacherTermAcademicIntelligence teacherId={selectedTeacherId} isManager={isManager} />
         <TeachingResultAnalytics analytics={dashboard.teaching_result} />
-        <div className="row g-3 mb-4">{(dashboard.components || []).map((c) => <div className="col-md-6 col-xxl-4" key={c.code}><ComponentCard c={c} onOpen={setDetailComponent} /></div>)}</div>
         <div className="row g-3">
-          <div className="col-xl-7"><div className="card border-0 shadow-sm h-100"><div className="card-body"><div className="d-flex justify-content-between align-items-center mb-3"><h5 className="mb-0">Score Movement</h5><span className="small text-muted">Snapshots for {month}</span></div><TrendStrip rows={trend} /></div></div></div>
-          <div className="col-xl-5"><div className="card border-0 shadow-sm h-100"><div className="card-body"><div className="d-flex justify-content-between gap-2"><h5>AI Growth Insight</h5><button className="btn btn-sm btn-outline-primary" onClick={generateInsight} disabled={busy}>Generate</button></div>{aiInsight ? <><div style={{ whiteSpace: "pre-wrap" }}>{aiInsight}</div><div className="small text-muted mt-3">{aiSource === "openai" ? "AI explanation from ERP evidence" : "Smart fallback insight"} • score itself is rule-based</div></> : <div className="text-muted">Generate a short evidence-based explanation, strengths and next actions. AI cannot change the score.</div>}</div></div></div>
+          <div className="col-12"><div className="card border-0 shadow-sm h-100"><div className="card-body"><div className="d-flex justify-content-between gap-2"><h5>AI Growth Insight</h5><button className="btn btn-sm btn-outline-primary" onClick={generateInsight} disabled={busy}>Generate</button></div>{aiInsight ? <><div style={{ whiteSpace: "pre-wrap" }}>{aiInsight}</div><div className="small text-muted mt-3">{aiSource === "openai" ? "AI explanation from ERP evidence" : "Smart fallback insight"} • score itself is rule-based</div></> : <div className="text-muted">Generate a short evidence-based explanation, strengths and next actions. AI cannot change the score.</div>}</div></div></div>
         </div>
       </>}
 
@@ -619,6 +622,7 @@ export default function TeacherPerformance() {
         </div>
       </>}
       <ComponentDetailsModal component={detailComponent} onClose={() => setDetailComponent(null)} />
+      {recordKind && <TeacherPerformanceRecords kind={recordKind} teacherId={selectedTeacherId} teacherName={selectedTeacher?.name || dashboard?.teacher?.name} month={month} onClose={() => setRecordKind(null)} />}
     </div>
   );
 }

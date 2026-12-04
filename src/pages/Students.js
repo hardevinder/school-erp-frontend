@@ -906,7 +906,7 @@ const Students = () => {
           padding: 0 !important;
           border-radius: 18px !important;
           overflow: hidden;
-          box-shadow: 0 24px 80px rgba(15, 23, 42, 0.20) !important;
+          box-shadow: 0 24px 80px var(--edb-shell-shadow) !important;
         }
         .student-topbar {
           position: sticky;
@@ -917,24 +917,24 @@ const Students = () => {
           justify-content: space-between;
           gap: 12px;
           padding: 12px 16px;
-          background: linear-gradient(135deg, #eef2ff 0%, #ffffff 58%, #ecfeff 100%);
-          border-bottom: 1px solid #e5e7eb;
+          background: linear-gradient(135deg, var(--edb-surface) 0%, var(--edb-surface) 58%, var(--edb-surface) 100%);
+          border-bottom: 1px solid var(--edb-border);
         }
         .student-topbar .title {
           font-weight: 800;
           font-size: 15px;
-          color: #111827;
+          color: var(--edb-text);
           margin: 0;
         }
         .student-topbar .xbtn {
-          border: 1px solid #e5e7eb;
-          background: #fff;
+          border: 1px solid var(--edb-border);
+          background: var(--edb-surface);
           border-radius: 10px;
           padding: 6px 10px;
           font-size: 12px;
           cursor: pointer;
         }
-        .student-topbar .xbtn:hover { background: #f9fafb; }
+        .student-topbar .xbtn:hover { background: var(--edb-surface); }
 
         .student-form-wrapper {
           max-height: 64vh;
@@ -945,27 +945,27 @@ const Students = () => {
           display: flex;
           gap: 6px;
           margin: 0 0 10px;
-          border-bottom: 1px solid #e5e7eb;
+          border-bottom: 1px solid var(--edb-border);
           padding: 0 2px 8px;
           overflow-x: auto;
         }
         .tabbtn {
           padding: 6px 10px;
-          border: 1px solid #e5e7eb;
-          background: #fff;
+          border: 1px solid var(--edb-border);
+          background: var(--edb-surface);
           cursor: pointer;
           font-weight: 600;
-          color: #6b7280;
+          color: var(--edb-muted-text);
           border-radius: 10px;
           transition: all 0.15s ease;
           white-space: nowrap;
           font-size: 12px;
         }
-        .tabbtn:hover { color: #111827; background-color: #f9fafb; }
+        .tabbtn:hover { color: var(--edb-text); background-color: var(--edb-surface); }
         .tabbtn.active {
-          color: #111827;
-          border-color: #6366f1;
-          background: #eef2ff;
+          color: var(--edb-text);
+          border-color: var(--edb-primary);
+          background: var(--edb-surface);
         }
         .tabpane { display: none; }
         .tabpane.active { display: block; }
@@ -974,36 +974,36 @@ const Students = () => {
           display: grid;
           grid-template-columns: repeat(2, minmax(0, 1fr));
           gap: 10px 12px;
-          background: #ffffff;
+          background: var(--edb-surface);
           padding: 12px;
           border-radius: 12px;
-          border: 1px solid #eef2f7;
+          border: 1px solid var(--edb-border);
         }
         .full-row { grid-column: 1 / -1; }
 
         .form-field {
           width: 100%;
           padding: 7px 10px;
-          border: 1px solid #d1d5db;
+          border: 1px solid var(--edb-border);
           border-radius: 12px;
           font-size: 13px;
-          background: #fff;
+          background: var(--edb-surface);
         }
         .form-field:focus {
-          border-color: #6366f1;
+          border-color: var(--edb-primary);
           outline: 0;
-          box-shadow: 0 0 0 0.12rem rgba(99,102,241,.20);
+          box-shadow: 0 0 0 0.12rem var(--edb-shell-shadow);
         }
         .form-label {
           font-weight: 700;
-          color: #374151;
+          color: var(--edb-text);
           margin-bottom: 4px;
           display: block;
           font-size: 12px;
         }
         .required { color: #dc2626; }
         .hint {
-          color: #6b7280;
+          color: var(--edb-muted-text);
           font-size: 11px;
           margin-top: 4px;
           font-style: italic;
@@ -1012,19 +1012,19 @@ const Students = () => {
           font-size: 10.5px;
         }
         .sibling-block {
-          border: 1px dashed #e5e7eb;
+          border: 1px dashed var(--edb-border);
           padding: 10px;
           border-radius: 12px;
           margin-bottom: 8px;
-          background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+          background: linear-gradient(180deg, var(--edb-surface) 0%, var(--edb-surface) 100%);
         }
         .override-note {
           grid-column: 1 / -1;
           padding: 9px 11px;
-          border: 1px solid #bfdbfe;
+          border: 1px solid var(--edb-border);
           border-radius: 10px;
-          background: #eff6ff;
-          color: #1e3a8a;
+          background: var(--edb-surface);
+          color: var(--edb-primary-text);
           font-size: 11.5px;
           line-height: 1.45;
         }
@@ -1032,17 +1032,17 @@ const Students = () => {
           grid-column: 1 / -1;
           max-height: 310px;
           overflow: auto;
-          border: 1px solid #e5e7eb;
+          border: 1px solid var(--edb-border);
           border-radius: 10px;
         }
         .override-table { width: 100%; border-collapse: collapse; font-size: 12px; }
         .override-table th, .override-table td {
           padding: 7px 8px;
-          border-bottom: 1px solid #eef2f7;
+          border-bottom: 1px solid var(--edb-border);
           text-align: left;
           vertical-align: middle;
         }
-        .override-table th { position: sticky; top: 0; background: #f8fafc; z-index: 1; }
+        .override-table th { position: sticky; top: 0; background: var(--edb-surface); z-index: 1; }
         .override-table .amount-input { min-width: 120px; }
         .sibling-row {
           display: flex;
@@ -1070,7 +1070,6 @@ const Students = () => {
         <div class="tabbar">
           <button class="tabbtn active" data-tab="mandatory">Basic</button>
           <button class="tabbtn" data-tab="personal">Personal</button>
-          <button class="tabbtn" data-tab="contact">Contact</button>
           <button class="tabbtn" data-tab="transport">Transport</button>
           ${canAddTransportOverrides ? `<button class="tabbtn" data-tab="transportoverride">Transport Override</button>` : ""}
           ${canAddFeeOverrides ? `<button class="tabbtn" data-tab="feeoverride">Fee Override</button>` : ""}
@@ -1159,22 +1158,10 @@ const Students = () => {
               <label class="form-label">Roll Number</label>
               <input id="f_roll_number" class="form-field" value="${s.roll_number || ""}" type="number" min="1" />
             </div>
-          </div>
-        </div>
-
-        <!-- Personal -->
-        <div class="tabpane" id="pane-personal">
-          <div class="form-container">
             <div>
-              <label class="form-label">Father's Name</label>
-              <input id="f_father_name" class="form-field" value="${(s.father_name || "").replace(/"/g, "&quot;")}" />
+              <label class="form-label">APAR / APAAR ID (Optional)</label>
+              <input id="f_apaar_id" class="form-field" value="${String(s.apaar_id || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" maxlength="120" />
             </div>
-
-            <div>
-              <label class="form-label">Mother's Name</label>
-              <input id="f_mother_name" class="form-field" value="${(s.mother_name || "").replace(/"/g, "&quot;")}" />
-            </div>
-
             <div>
               <label class="form-label">Gender</label>
               <select id="f_gender" class="form-field">
@@ -1245,20 +1232,6 @@ const Students = () => {
                 "&lt;"
               )}</textarea>
             </div>
-          </div>
-        </div>
-
-        <!-- Contact -->
-        <div class="tabpane" id="pane-contact">
-          <div class="form-container">
-            <div>
-              <label class="form-label">Father's Phone</label>
-              <input id="f_father_phone" class="form-field" value="${s.father_phone || ""}" type="tel" maxlength="15" />
-            </div>
-            <div>
-              <label class="form-label">Mother's Phone</label>
-              <input id="f_mother_phone" class="form-field" value="${s.mother_phone || ""}" type="tel" maxlength="15" />
-            </div>
             <div>
               <label class="form-label">Aadhaar Number</label>
               <input id="f_aadhaar" class="form-field" value="${s.aadhaar_number || ""}" type="text" maxlength="12" />
@@ -1269,6 +1242,63 @@ const Students = () => {
                 <option value="1" ${s.visible ? "selected" : ""}>Yes</option>
                 <option value="0" ${!s.visible ? "selected" : ""}>No</option>
               </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- Personal -->
+        <div class="tabpane" id="pane-personal">
+          <div class="form-container">
+            <h3 class="full-row">Father Details</h3>
+            <div>
+              <label class="form-label">Father's Name</label>
+              <input id="f_father_name" class="form-field" value="${String(s.father_name || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="text" maxlength="255" />
+            </div>
+            <div>
+              <label class="form-label">Father's Phone Number</label>
+              <input id="f_father_phone" class="form-field" value="${String(s.father_phone || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="tel" maxlength="15" />
+            </div>
+            <div>
+              <label class="form-label">Father's Aadhaar (Optional)</label>
+              <input id="f_father_aadhaar_number" class="form-field" value="${String(s.father_aadhaar_number || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="text" maxlength="12" />
+            </div>
+            <div>
+              <label class="form-label">Father's Email (Optional)</label>
+              <input id="f_father_email" class="form-field" value="${String(s.father_email || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="email" maxlength="255" />
+            </div>
+            <h3 class="full-row">Mother Details</h3>
+            <div>
+              <label class="form-label">Mother's Name</label>
+              <input id="f_mother_name" class="form-field" value="${String(s.mother_name || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="text" maxlength="255" />
+            </div>
+            <div>
+              <label class="form-label">Mother's Phone Number</label>
+              <input id="f_mother_phone" class="form-field" value="${String(s.mother_phone || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="tel" maxlength="15" />
+            </div>
+            <div>
+              <label class="form-label">Mother's Aadhaar (Optional)</label>
+              <input id="f_mother_aadhaar_number" class="form-field" value="${String(s.mother_aadhaar_number || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="text" maxlength="12" />
+            </div>
+            <div>
+              <label class="form-label">Mother's Email (Optional)</label>
+              <input id="f_mother_email" class="form-field" value="${String(s.mother_email || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="email" maxlength="255" />
+            </div>
+            <h3 class="full-row">Guardian Details</h3>
+            <div>
+              <label class="form-label">Guardian's Name</label>
+              <input id="f_guardian_name" class="form-field" value="${String(s.guardian_name || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="text" maxlength="255" />
+            </div>
+            <div>
+              <label class="form-label">Guardian's Phone Number</label>
+              <input id="f_guardian_phone" class="form-field" value="${String(s.guardian_phone || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="tel" maxlength="15" />
+            </div>
+            <div>
+              <label class="form-label">Guardian's Aadhaar (Optional)</label>
+              <input id="f_guardian_aadhaar_number" class="form-field" value="${String(s.guardian_aadhaar_number || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="text" maxlength="12" />
+            </div>
+            <div>
+              <label class="form-label">Guardian's Email (Optional)</label>
+              <input id="f_guardian_email" class="form-field" value="${String(s.guardian_email || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;")}" type="email" maxlength="255" />
             </div>
           </div>
         </div>
@@ -1518,6 +1548,16 @@ const Students = () => {
           roll_number: document.getElementById("f_roll_number").value
             ? parseInt(document.getElementById("f_roll_number").value, 10)
             : null,
+
+          apaar_id: document.getElementById("f_apaar_id").value.trim() || null,
+          father_aadhaar_number: document.getElementById("f_father_aadhaar_number").value.trim() || null,
+          father_email: document.getElementById("f_father_email").value.trim() || null,
+          mother_aadhaar_number: document.getElementById("f_mother_aadhaar_number").value.trim() || null,
+          mother_email: document.getElementById("f_mother_email").value.trim() || null,
+          guardian_name: document.getElementById("f_guardian_name").value.trim() || null,
+          guardian_phone: document.getElementById("f_guardian_phone").value.trim() || null,
+          guardian_aadhaar_number: document.getElementById("f_guardian_aadhaar_number").value.trim() || null,
+          guardian_email: document.getElementById("f_guardian_email").value.trim() || null,
 
           // Personal
           father_name: document.getElementById("f_father_name").value.trim(),
@@ -1943,14 +1983,27 @@ const Students = () => {
 
           if (!clsSel || !secSel || !stuSel) return;
 
-          const populateSectionsForClass = (classId) => {
-            const options = [`<option value="">All Sections</option>`];
-            sectionOptionsAll.forEach((sec) => {
-              if (!classId || String(sec.class_id) === String(classId)) {
-                options.push(`<option value="${sec.id}">${sec.name}</option>`);
+          const populateSectionsForClass = async (classId, selectedSection = "") => {
+            let available = sectionOptionsAll;
+            if (classId) {
+              try {
+                const { data } = await api.get("/sections", { params: { class_id: classId } });
+                const rows = Array.isArray(data) ? data : data?.data;
+                if (Array.isArray(rows)) {
+                  available = rows.map((sec) => ({ id: sec.id, name: sec.section_name }));
+                }
+              } catch (err) {
+                console.error("load sibling sections:", err);
               }
-            });
-            secSel.innerHTML = options.join("");
+            }
+            // Keep an existing section visible even if its mapping was removed.
+            const selected = sectionOptionsAll.find((sec) => String(sec.id) === String(selectedSection));
+            if (selected && !available.some((sec) => String(sec.id) === String(selectedSection))) {
+              available = [...available, selected];
+            }
+            secSel.innerHTML = `<option value="">All Sections</option>` + available
+              .map((sec) => `<option value="${sec.id}">${escapeHtmlAttr(sec.name)}</option>`).join("");
+            secSel.value = String(selectedSection || "");
           };
 
           const fetchAndPopulateStudents = async (classId, sectionId) => {
@@ -1995,9 +2048,9 @@ const Students = () => {
 
           clsSel.onchange = async () => {
             const classId = clsSel.value;
-            populateSectionsForClass(classId);
             hiddenId.value = "";
             hiddenName.value = "";
+            await populateSectionsForClass(classId);
             await fetchAndPopulateStudents(classId, secSel.value || "");
           };
 
@@ -2020,7 +2073,7 @@ const Students = () => {
             }
           };
 
-          const preStudentId = hiddenId.value || "";
+          let preStudentId = hiddenId.value || "";
           const preStudentName = hiddenName.value || "";
           let preClass = clsSel.value || "";
           let preSection = secSel.value || "";
@@ -2031,20 +2084,36 @@ const Students = () => {
             const linkedStudent = findStudentBySiblingToken(students, preStudentId);
 
             if (linkedStudent) {
-              preClass = preClass || String(linkedStudent.class_id || "");
-              preSection = preSection || String(linkedStudent.section_id || "");
+              preClass = preClass || String(linkedStudent.class_id ?? "");
+              preSection = preSection || String(linkedStudent.section_id ?? "");
             }
           }
 
           (async () => {
-            // case 1: we know class -> load properly
-            if (preClass) {
-              clsSel.value = String(preClass);
-              populateSectionsForClass(preClass);
-
-              if (preSection) {
-                secSel.value = String(preSection);
+            if (preStudentId) {
+              try {
+                const { data } = await api.get("/students/sibling-list", {
+                  params: { sibling_token: normalizeSiblingToken(preStudentId) },
+                });
+                const linked = Array.isArray(data) ? data[0] : null;
+                if (linked) {
+                  preClass = String(linked.class_id ?? "");
+                  preSection = String(linked.section_id ?? "");
+                  preStudentId = normalizeSiblingToken(linked.admission_number || preStudentId);
+                  hiddenId.value = preStudentId;
+                  hiddenName.value = linked.name || preStudentName;
+                }
+              } catch (err) {
+                console.error("resolve saved sibling:", err);
               }
+            }
+            // Only load a class roster when the returned ID exists in the class master.
+            const hasSavedClass = Array.from(clsSel.options).some(
+              (option) => option.value !== "" && option.value === preClass
+            );
+            if (hasSavedClass) {
+              clsSel.value = String(preClass);
+              await populateSectionsForClass(preClass, preSection);
 
               await fetchAndPopulateStudents(preClass, preSection || "");
 
@@ -2069,6 +2138,7 @@ const Students = () => {
 
             // case 2: class unknown but sibling already exists -> keep selected option visible
             if (preStudentId) {
+              await populateSectionsForClass("", preSection);
               stuSel.innerHTML = `
                 <option value="">Select Student</option>
                 <option value="${String(preStudentId).replace(/"/g, "&quot;")}" selected>
@@ -2081,7 +2151,7 @@ const Students = () => {
             }
 
             // case 3: no existing sibling
-            populateSectionsForClass("");
+            await populateSectionsForClass("");
             stuSel.innerHTML = `<option value="">Select class first</option>`;
           })();
         });
@@ -2613,7 +2683,7 @@ const Students = () => {
               width: 42,
               height: 42,
               objectFit: "cover",
-              border: "2px solid #dee2e6",
+              border: "2px solid var(--edb-border)",
             }}
             onError={(e) => {
               e.currentTarget.src = NO_PHOTO_SVG;
@@ -2803,17 +2873,17 @@ const Students = () => {
           align-items: flex-start;
           gap: 12px;
           padding: 10px 0;
-          border-bottom: 1px solid #f1f5f9;
+          border-bottom: 1px solid var(--edb-border);
         }
         .detail-item:last-child { border-bottom: none; }
         .detail-label {
           font-weight: 700;
-          color: #6c757d;
+          color: var(--edb-muted-text);
           flex: 0 0 140px;
           font-size: 0.85rem;
         }
         .detail-value {
-          color: #212529;
+          color: var(--edb-text);
           flex: 1;
           word-break: break-word;
           font-size: 0.9rem;
@@ -2878,7 +2948,7 @@ const Students = () => {
       className="container-fluid py-3 students-page"
       style={{
         background:
-          "radial-gradient(circle at top left, rgba(99,102,241,.14), transparent 32%), linear-gradient(180deg, #f8fafc 0%, #ffffff 260px, #ffffff 100%)",
+          "radial-gradient(circle at top left, color-mix(in srgb, var(--edb-primary) 14%, transparent), transparent 32%), linear-gradient(180deg, var(--edb-surface) 0%, var(--edb-surface) 260px, var(--edb-surface) 100%)",
         minHeight: "100vh",
       }}
     >
@@ -2886,10 +2956,10 @@ const Students = () => {
       <div
         className="students-topbar d-flex justify-content-between align-items-center flex-wrap gap-3 mb-3 p-3"
         style={{
-          background: "rgba(255,255,255,.92)",
-          border: "1px solid rgba(226,232,240,.95)",
+          background: "color-mix(in srgb, var(--edb-surface) 92%, transparent)",
+          border: "1px solid color-mix(in srgb, var(--edb-border) 95%, transparent)",
           borderRadius: 18,
-          boxShadow: "0 14px 32px rgba(15,23,42,.07)",
+          boxShadow: "0 14px 32px color-mix(in srgb, var(--edb-primary-dark) 7%, transparent)",
           backdropFilter: "blur(10px)",
         }}
       >
@@ -2901,8 +2971,8 @@ const Students = () => {
                 width: 34,
                 height: 34,
                 borderRadius: 12,
-                background: "linear-gradient(135deg,#4f46e5,#06b6d4)",
-                color: "#fff",
+                background: "linear-gradient(135deg,var(--edb-primary),#06b6d4)",
+                color: "var(--edb-on-primary)",
               }}
             >
               <i className="bi bi-mortarboard-fill"></i>
@@ -3144,7 +3214,7 @@ const Students = () => {
             <table className="table table-hover mb-0 align-middle students-table">
               <thead
                 className="sticky-top"
-                style={{ background: "linear-gradient(90deg,#eef2ff 0%,#ffffff 100%)" }}
+                style={{ background: "linear-gradient(90deg,var(--edb-surface) 0%,var(--edb-surface) 100%)" }}
               >
                 <tr>
                   <th className="border-0 py-2 d-none d-md-table-cell">#</th>
@@ -3224,7 +3294,7 @@ const Students = () => {
                               className="badge students-badge"
                               style={{
                                 backgroundColor: stu.house_color || "#6c757d",
-                                color: "#fff",
+                                color: "var(--edb-on-primary)",
                               }}
                             >
                               {stu.house_name}
@@ -3349,7 +3419,7 @@ const Students = () => {
                                 {stu.house_name ? (
                                   <span
                                     className="badge students-badge"
-                                    style={{ backgroundColor: stu.house_color || "#6c757d", color: "#fff" }}
+                                    style={{ backgroundColor: stu.house_color || "#6c757d", color: "var(--edb-on-primary)" }}
                                   >
                                     {stu.house_name}
                                   </span>
