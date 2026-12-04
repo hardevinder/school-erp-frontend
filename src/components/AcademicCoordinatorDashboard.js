@@ -495,6 +495,17 @@ export default function Dashboard() {
 
           <div className="row g-3">
             <QuickActionCard
+              accent="blue"
+              icon="bi-calendar3"
+              eyebrow="Attendance Calendar Audit"
+              title="Class Working Days"
+              description="Review working days, weekly offs, holiday reasons and marking sources by class, month or full session."
+              badges={["NEW", "All Classes", "Holiday Sources"]}
+              buttonText="View Working Days"
+              buttonClass="btn-primary"
+              onClick={() => navigate("/class-working-days")}
+            />
+            <QuickActionCard
               accent="green"
               icon="bi-calendar2-check"
               eyebrow="Attendance Analytics"

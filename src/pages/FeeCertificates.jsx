@@ -2,22 +2,24 @@
 import React, { useEffect, useMemo, useState } from "react";
 import api from "../api";
 import Swal from "sweetalert2";
+import FeePaymentCertificateForm from "./FeePaymentCertificateForm";
 import "./TransferCertificates.css"; // same styling reuse (optional)
 
 // ---------- roles helper ----------
 const getRoleFlags = () => {
   const singleRole = localStorage.getItem("userRole");
   const multiRoles = JSON.parse(localStorage.getItem("roles") || "[]");
-  const roles = multiRoles.length ? multiRoles : [singleRole].filter(Boolean);
+  const roles = [...new Set([...multiRoles, ...JSON.parse(sessionStorage.getItem("roles") || "[]"), singleRole].filter(Boolean).map(r => String(r).trim().toLowerCase()))];
   return {
     roles,
+    isAccounts: ["accounts", "account", "accountant"].some(r => roles.includes(r)),
     isAdmin: roles.includes("admin"),
     isSuperadmin: roles.includes("superadmin"),
   };
 };
 
 // ---------- small helpers ----------
-const esc = (v = "") => String(v).replace(/"/g, "&quot;");
+const esc = (v = "") => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 // human-ish date
 const asYMD = (v) => {
@@ -143,8 +145,11 @@ const createModalHtml = () => `
 `;
 
 export default function FeeCertificates() {
-  const { isAdmin, isSuperadmin } = useMemo(getRoleFlags, []);
-  const canManage = isAdmin || isSuperadmin;
+  const { isAdmin, isSuperadmin, isAccounts } = useMemo(getRoleFlags, []);
+  const canDelete = isAdmin || isSuperadmin;
+  const canManage = canDelete || isAccounts;
+
+  const [paymentOpen, setPaymentOpen] = useState(false);
 
   // list state
   const [items, setItems] = useState([]);
@@ -369,31 +374,25 @@ export default function FeeCertificates() {
   };
 
   // ----------- Delete -----------
-  const handleDelete = async (fc) => {
-    if (!isSuperadmin) {
-      Swal.fire("Forbidden", "Only Super Admin can delete.", "warning");
-      return;
-    }
+  const handleDelete = async (fc, restore = false) => {
+    if (!canDelete) return;
     const ok = await Swal.fire({
-      title: "Delete Certificate?",
-      text: `Permanently delete fee certificate (No: ${fc.certificate_no || fc.id}).`,
-      icon: "warning",
-      showCancelButton: true,
-      confirmButtonText: "Yes, Delete",
+      title: restore ? "Restore Certificate?" : "Delete Cancelled Certificate?",
+      text: restore ? "The certificate will return to the listing as cancelled." : "The certificate will be hidden from the active list. Fee records will not change.",
+      input: "textarea", inputLabel: "Reason", inputAttributes: { maxlength: 255 },
+      inputValidator: v => !v || !v.trim() || v.trim().length > 255 ? "Enter a reason (1–255 characters)" : undefined,
+      icon: "warning", showCancelButton: true,
+      confirmButtonText: restore ? "Restore" : "Delete",
     });
     if (!ok.isConfirmed) return;
-
     try {
-      await api.delete(`/fee-certificates/${fc.id}`);
-      Swal.fire("Deleted", "Certificate removed successfully.", "success");
-      fetchList({ page: 1 });
+      const reason = ok.value.trim();
+      if (restore) await api.post(`/fee-certificates/${fc.id}/restore`, {reason});
+      else await api.delete(`/fee-certificates/${fc.id}`, {data:{reason}});
+      await fetchList({page:1});
+      Swal.fire(restore ? "Restored" : "Deleted", "Certificate updated successfully.", "success");
     } catch (err) {
-      console.error("delete FeeCertificate error:", err);
-      Swal.fire(
-        "Error",
-        err?.response?.data?.error || "Failed to delete certificate.",
-        "error"
-      );
+      Swal.fire("Error", err?.response?.data?.error || "Failed to update certificate.", "error");
     }
   };
 
@@ -426,11 +425,14 @@ export default function FeeCertificates() {
       <div className="d-flex justify-content-between align-items-center mb-3">
         <h1 className="h3 mb-0">Fee Certificates</h1>
         {canManage && (
-          <button className="btn btn-success" onClick={handleCreate}>
-            Generate From Student
-          </button>
+          <div className="d-flex gap-2 flex-wrap">
+            <button className="btn btn-outline-secondary" onClick={handleCreate}>Generate Dues Certificate</button>
+            <button className="btn btn-success" onClick={() => setPaymentOpen(true)}>Generate Fee Payment Certificate</button>
+          </div>
         )}
       </div>
+
+      {paymentOpen && <FeePaymentCertificateForm onClose={() => setPaymentOpen(false)} onIssued={async (cert) => { setPaymentOpen(false); await fetchList({ page: 1 }); await Swal.fire("Issued", `Fee Payment Certificate ${cert.certificate_no} created.`, "success"); }} />}
 
       {/* Filters */}
       <div className="card mb-3">
@@ -452,9 +454,10 @@ export default function FeeCertificates() {
               fetchList({ status: e.target.value, page: 1 });
             }}
           >
-            <option value="">All Status</option>
+            <option value="">All (not deleted)</option>
             <option value="issued">Issued</option>
             <option value="cancelled">Cancelled</option>
+            <option value="deleted">Deleted</option>
           </select>
           <button className="btn btn-outline-primary" onClick={onSearch}>
             Search
@@ -480,10 +483,11 @@ export default function FeeCertificates() {
               <th>Class</th>
               <th>Session</th>
               <th>Issue Date</th>
-              <th>Total Due</th>
+              <th>Type</th>
+              <th>Total Paid / Due</th>
               <th>Fine</th>
               <th>Transport Due</th>
-              <th>Grand Total</th>
+              <th>Grand Total Due</th>
               <th>Status</th>
               <th>School</th>
               <th style={{ minWidth: 260 }}>Actions</th>
@@ -491,7 +495,8 @@ export default function FeeCertificates() {
           </thead>
           <tbody>
             {items.map((fc, i) => {
-              const details = {
+              const payment = fc.payment_snapshot;
+              const details = payment ? { "Certificate No": fc.certificate_no, Student: payment.student?.name, "Admission No": payment.student?.admission_no, Period: `${payment.from} to ${payment.to}`, Purpose: payment.purpose, "Fee Heads": (payment.rows || []).map(r => `${r.name}: ₹${(r.paid/100).toFixed(2)}${payment.show_concession ? ` (Concession ₹${(r.concession/100).toFixed(2)})` : ""}`).join("\n"), "Total Paid": `₹${(payment.total_paid/100).toFixed(2)}`, Remarks: payment.remarks || "—", Status: fc.status } : {
                 "Certificate No": fc.certificate_no || "—",
                 "Admission No": fc.admission_no || "—",
                 Student: fc.Student?.name || fc.student_name || "—",
@@ -525,31 +530,32 @@ export default function FeeCertificates() {
                   <td>{(page - 1) * pageSize + i + 1}</td>
                   <td className="fw-semibold">{fc.certificate_no || "—"}</td>
                   <td>{fc.admission_no || "—"}</td>
-                  <td>{fc.Student?.name || fc.student_name || "—"}</td>
+                  <td>{payment?.student?.name || fc.Student?.name || fc.student_name || "—"}</td>
                   <td>
-                    {fc.Student?.Class?.class_name ||
+                    {payment?.student?.current_class || fc.Student?.Class?.class_name ||
                       fc.class_name ||
                       "—"}
                   </td>
-                  <td>{fc.session_id || fc.session_text || "—"}</td>
+                  <td>{payment?.session_name || fc.session_id || fc.session_text || "—"}</td>
                   <td>{asYMD(fc.issue_date) || "—"}</td>
+                  <td><span className={`badge ${payment ? "bg-primary" : "bg-secondary"}`}>{payment ? "Payment" : "Dues"}</span></td>
                   <td>
-                    {fc.total_due != null
+                    {payment ? `₹${(payment.total_paid/100).toFixed(2)}` : fc.total_due != null
                       ? `₹${Number(fc.total_due).toFixed(2)}`
                       : "₹0.00"}
                   </td>
                   <td>
-                    {fc.total_fine != null
+                    {payment ? "—" : fc.total_fine != null
                       ? `₹${Number(fc.total_fine).toFixed(2)}`
                       : "₹0.00"}
                   </td>
                   <td>
-                    {fc.total_transport_due != null
+                    {payment ? "—" : fc.total_transport_due != null
                       ? `₹${Number(fc.total_transport_due).toFixed(2)}`
                       : "₹0.00"}
                   </td>
                   <td>
-                    {fc.grand_total_due != null
+                    {payment ? "—" : fc.grand_total_due != null
                       ? `₹${Number(fc.grand_total_due).toFixed(2)}`
                       : "₹0.00"}
                   </td>
@@ -557,7 +563,8 @@ export default function FeeCertificates() {
                     {fc.status === "issued" && (
                       <span className="badge bg-success">Issued</span>
                     )}
-                    {fc.status === "cancelled" && (
+                    {fc.deleted_at && <span className="badge bg-danger">Deleted</span>}
+                    {fc.status === "cancelled" && !fc.deleted_at && (
                       <span className="badge bg-secondary">Cancelled</span>
                     )}
                     {!fc.status && <span className="badge bg-light text-dark">—</span>}
@@ -588,12 +595,13 @@ export default function FeeCertificates() {
                       {/* PDF button */}
                       <button
                         className="btn btn-outline-primary btn-sm"
+                        disabled={!!fc.deleted_at}
                         onClick={() => handlePdf(fc)}
                       >
                         PDF
                       </button>
 
-                      {canManage && fc.status !== "cancelled" && (
+                      {canManage && !fc.deleted_at && fc.status === "issued" && (
                         <button
                           className="btn btn-warning btn-sm"
                           onClick={() => handleCancel(fc)}
@@ -602,13 +610,19 @@ export default function FeeCertificates() {
                         </button>
                       )}
 
-                      {canManage && (
+                      {canDelete && fc.status === "cancelled" && !fc.deleted_at && (
                         <button
                           className="btn btn-outline-danger btn-sm"
                           onClick={() => handleDelete(fc)}
                         >
                           Delete
                         </button>
+                      )}
+                      {canDelete && fc.deleted_at && (
+                        <button className="btn btn-outline-success btn-sm" onClick={() => handleDelete(fc,true)}>Restore</button>
+                      )}
+                      {canDelete && Array.isArray(fc.deletion_audit) && fc.deletion_audit.length > 0 && (
+                        <button className="btn btn-outline-secondary btn-sm" onClick={() => Swal.fire({title:"Deletion history",text:fc.deletion_audit.map(e => `${e.action} | User #${e.by} | ${e.at} | ${e.reason}`).join("\n")})}>History</button>
                       )}
                     </div>
                   </td>
@@ -617,14 +631,14 @@ export default function FeeCertificates() {
             })}
             {!loading && items.length === 0 && (
               <tr>
-                <td colSpan={14} className="text-center">
+                <td colSpan={15} className="text-center">
                   No records found
                 </td>
               </tr>
             )}
             {loading && (
               <tr>
-                <td colSpan={14} className="text-center">
+                <td colSpan={15} className="text-center">
                   Loading…
                 </td>
               </tr>

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import api from "../api";
+import { Link } from "react-router-dom";
 import ExcelJS from "exceljs";
 import "./MonthlyAttendanceRegister.css";
 import "./MonthlyAttendanceColors.css";
@@ -13,6 +14,7 @@ const rowId = (item, alternate) => item?.id ?? item?.[alternate];
 const hasSelection = (value) => value !== "" && value !== null && value !== undefined;
 
 export default function MonthlyAttendanceRegister() {
+  const [scope, setScope] = useState({ restricted: true, assignments: [] });
   const [sessions, setSessions] = useState([]);
   const [classes, setClasses] = useState([]);
   const [sections, setSections] = useState([]);
@@ -35,14 +37,22 @@ export default function MonthlyAttendanceRegister() {
 
   useEffect(() => {
     Promise.all([
+      api.get("/attendance/monthly-register/scope"),
       api.get("/sessions"),
       api.get("/classes"),
       api.get("/sections").catch(() => ({ data: [] })),
     ])
-      .then(([sessionRes, classRes, sectionRes]) => {
+      .then(([scopeRes, sessionRes, classRes, sectionRes]) => {
+        const access = scopeRes.data;
+        setScope(access);
         const sessionRows = list(sessionRes.data);
         setSessions(sessionRows);
-        setClasses(list(classRes.data));
+        setClasses(list(classRes.data).filter((item) => !access.restricted || access.assignments.some((a) => Number(a.classId) === Number(rowId(item, "class_id")))));
+        if (access.restricted) {
+          const first = access.assignments[0];
+          if (first) setFilters((previous) => ({ ...previous, class_id: String(first.classId), section_id: String(first.sectionId) }));
+          else setError("You are not assigned as incharge of any class/section.");
+        }
         setSections(list(sectionRes.data));
         const active = sessionRows.find((item) => item.is_active || item.is_current || item.status === "active") || sessionRows[0];
         if (active) setFilters((previous) => ({ ...previous, session_id: String(active.id || active.session_id) }));
@@ -52,16 +62,22 @@ export default function MonthlyAttendanceRegister() {
 
   const availableSections = useMemo(
     () => sections.filter((section) => {
+      if (scope.restricted) return scope.assignments.some((a) => Number(a.classId) === Number(filters.class_id) && Number(a.sectionId) === Number(rowId(section, "section_id")));
       if (!hasSelection(filters.class_id)) return true;
       const linkedClassId = sectionClassId(section);
       // This installation uses shared sections (A/B/C) without a class link.
       return linkedClassId === null || linkedClassId === undefined || linkedClassId === "" || Number(linkedClassId) === Number(filters.class_id);
     }),
-    [sections, filters.class_id]
+    [sections, filters.class_id, scope]
   );
 
   const handleClassChange = async (classId) => {
     setFilters((previous) => ({ ...previous, class_id: classId, section_id: "" }));
+    if (scope.restricted) {
+      const first = scope.assignments.find((a) => Number(a.classId) === Number(classId));
+      setFilters((previous) => ({ ...previous, section_id: first ? String(first.sectionId) : "" }));
+      return;
+    }
     if (!hasSelection(classId)) return;
     try {
       const response = await api.get("/sections", { params: { class_id: classId } });
@@ -389,7 +405,8 @@ export default function MonthlyAttendanceRegister() {
         </div></div>
       </section>
 
-      <div className="d-flex justify-content-end mt-3 mb-2">
+      <div className="d-flex flex-wrap gap-2 justify-content-end mt-3 mb-2">
+        <Link className="btn btn-outline-primary" to="/class-working-days">Class Working Days &amp; Holiday Details</Link>
         <button className="btn btn-outline-primary" onClick={() => { setCustomExportError(""); setCustomExportOpen(true); }}>
           <i className="bi bi-calendar-range me-2" />Custom Date Range Export
         </button>
@@ -400,7 +417,7 @@ export default function MonthlyAttendanceRegister() {
           <div className="modal-body"><div className="row g-3">
             <div className="col-md-6"><label className="form-label">From Date</label><input className="form-control" type="date" value={customExport.from} onChange={(e) => setCustomExport({ ...customExport, from: e.target.value })} /></div>
             <div className="col-md-6"><label className="form-label">To Date</label><input className="form-control" type="date" value={customExport.to} onChange={(e) => setCustomExport({ ...customExport, to: e.target.value })} /></div>
-            <div className="col-md-6"><label className="form-label">Sections</label><select className="form-select" value={customExport.section} onChange={(e) => setCustomExport({ ...customExport, section: e.target.value })}><option value="selected">Selected Section</option><option value="all">All Sections</option></select></div>
+            <div className="col-md-6"><label className="form-label">Sections</label><select className="form-select" value={customExport.section} onChange={(e) => setCustomExport({ ...customExport, section: e.target.value })}><option value="selected">Selected Section</option><option value="all">{scope.restricted ? "All Assigned Sections" : "All Sections"}</option></select></div>
             <div className="col-md-6"><label className="form-label">Attendance Type</label><select className="form-select" value={customExport.type} onChange={(e) => setCustomExport({ ...customExport, type: e.target.value })}><option value="all">All Attendance</option><option value="present">Present Only (P)</option><option value="absent">Absent Only (A)</option><option value="present_absent">Present &amp; Absent</option><option value="present_absent_leave">Present, Absent &amp; Leave</option></select></div>
             <div className="col-md-6"><label className="form-label">Report Format</label><select className="form-select" value={customExport.format} onChange={(e) => setCustomExport({ ...customExport, format: e.target.value })}><option value="both">Summary + Detailed Register</option><option value="summary">Summary Only</option><option value="detailed">Detailed Register Only</option></select></div>
             <div className="col-12"><small className="text-muted">Exports exact selected dates. Non-selected statuses show blank in daily columns; totals are calculated using original records. PO is counted according to school settings and never silently changed into P.</small></div>

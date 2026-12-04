@@ -50,6 +50,7 @@ const missingMarksOptions = [
 
 const emptySchemeForm = (defaults = {}) => ({
   id: null,
+  display_name: "",
   session_id: "",
   class_id: "",
   subject_id: "",
@@ -114,9 +115,9 @@ function SortableRow({
       <td>{scheme.term?.name || "-"}</td>
 
       <td>
-        {scheme.component?.abbreviation
+        {scheme.display_name || (scheme.component?.abbreviation
           ? `${scheme.component.abbreviation} - ${scheme.component.name}`
-          : scheme.component?.name || "-"}
+          : scheme.component?.name || "-")}
       </td>
 
       <td style={{ width: 120 }}>
@@ -247,6 +248,7 @@ const ExamSchemeManagement = () => {
   const [bulkEditSaving, setBulkEditSaving] = useState(false);
   const submitBulkEdit = async () => {
     const changes = {};
+    if (bulkEdit.displayNameEnabled) changes.display_name = bulkEdit.displayName.trim() || null;
     if (bulkEdit.componentEnabled) {
       if (!bulkEdit.componentId) return Swal.fire("Required", "Select a replacement component.", "warning");
       changes.component_id = Number(bulkEdit.componentId);
@@ -568,6 +570,7 @@ const ExamSchemeManagement = () => {
       subject_id: strId(scheme.subject_id),
       term_id: strId(scheme.term_id),
       component_id: strId(scheme.component_id),
+      display_name: scheme.display_name || "",
       weightage_percent: strId(scheme.weightage_percent),
       max_marks_override: strId(scheme.max_marks_override),
       result_group_code: strId(scheme.result_group_code),
@@ -1441,7 +1444,7 @@ const ExamSchemeManagement = () => {
             🧨 Delete All Displayed
           </Button>
 
-          <Button variant="outline-primary" disabled={!schemes.length} onClick={() => setBulkEdit({ ids: schemes.map((row) => row.id), componentEnabled: false, componentId: "", maxEnabled: false, weightEnabled: false, resetMax: false, max: "", weight: "" })}>
+          <Button variant="outline-primary" disabled={!schemes.length} onClick={() => setBulkEdit({ ids: schemes.map((row) => row.id), componentEnabled: false, componentId: "", displayNameEnabled: false, displayName: "", maxEnabled: false, weightEnabled: false, resetMax: false, max: "", weight: "" })}>
             Bulk Update Displayed ({schemes.length})
           </Button>
           <Button variant="success" onClick={() => openModal()}>
@@ -1701,6 +1704,11 @@ const ExamSchemeManagement = () => {
           <p>Apply the same values to all <b>{bulkEdit?.ids.length}</b> displayed rows. Only checked fields will change. Locked rows must be unlocked first.</p>
           {bulkEdit && <fieldset disabled={bulkEditSaving}>
             <div className="mb-3">
+              <label><input type="checkbox" checked={bulkEdit.displayNameEnabled} onChange={(e) => setBulkEdit({ ...bulkEdit, displayNameEnabled: e.target.checked })} /> Update Display Name</label>
+              <input aria-label="Display Name" className="form-control mt-2" maxLength={100} disabled={!bulkEdit.displayNameEnabled} value={bulkEdit.displayName} onChange={(e) => setBulkEdit({ ...bulkEdit, displayName: e.target.value })} placeholder="e.g. PA-III" />
+              <small className="text-muted">Changes the label for these schemes while preserving entered marks. Leave blank to restore the original component name.</small>
+            </div>
+            <div className="mb-3">
               <label><input type="checkbox" checked={bulkEdit.componentEnabled} onChange={(e) => setBulkEdit({ ...bulkEdit, componentEnabled: e.target.checked })} /> Replace Component</label>
               <select aria-label="Replacement Component" className="form-select mt-2" disabled={!bulkEdit.componentEnabled} value={bulkEdit.componentId} onChange={(e) => setBulkEdit({ ...bulkEdit, componentId: e.target.value })}>
                 <option value="">Select replacement component</option>
@@ -1846,6 +1854,12 @@ const ExamSchemeManagement = () => {
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div className="col-12 col-md-6">
+              <label htmlFor="scheme-display-name">Display Name (optional)</label>
+              <input id="scheme-display-name" name="display_name" className="form-control" maxLength={100} value={formData.display_name} onChange={handleChange} placeholder="e.g. PA-III" />
+              <small className="text-muted">Used for this scheme’s labels. Blank uses the original component name. Existing marks stay unchanged.</small>
             </div>
 
             <div className="col-12 col-md-6">

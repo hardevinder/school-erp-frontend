@@ -693,6 +693,8 @@ export default function TeacherDashboard() {
           title="Teacher ERP Workspace"
           subtitle="All ERP menus available to teachers, grouped for fast day-to-day access."
           badges={{
+            "/class-working-days": { text: "NEW", tone: "success" },
+            "/monthly-attendance-register": { text: "NEW", tone: "success" },
             "/mark-attendance": {
               text: attendanceTodayMarked ? "Marked" : "Pending",
               tone: attendanceTodayMarked ? "success" : "warning",

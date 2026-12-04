@@ -171,6 +171,7 @@ import RollNumberManagement from "./pages/RollNumberManagement";
 import MarksEntry from "./pages/MarksEntry";
 import MarksAccessManagement from "./pages/MarksAccessManagement";
 import MonthlyAttendanceRegister from "./pages/MonthlyAttendanceRegister";
+import WorkingDaysReport from "./pages/WorkingDaysReport";
 import HpeActivityRegister from "./pages/HpeActivityRegister";
 import ReportCardHealthEntry from "./pages/ReportCardHealthEntry";
 import ReportBuilder from "./pages/ReportBuilder";
@@ -1699,10 +1700,15 @@ function App() {
           />
           <Route path="/leave-requests" element={<TeacherLeaveRequests />} />
           <Route path="/attendance-summary" element={<AttendanceSummary />} />
+          <Route path="/class-working-days" element={
+            <RequireRole roles={["academic_coordinator", "coordinator", "principal", "admin", "superadmin", "super_admin", "teacher"]}>
+              <WorkingDaysReport />
+            </RequireRole>
+          } />
           <Route
             path="/monthly-attendance-register"
             element={
-              <RequireRole roles={["academic_coordinator", "coordinator", "principal", "admin", "superadmin", "super_admin"]}>
+              <RequireRole roles={["academic_coordinator", "coordinator", "principal", "admin", "superadmin", "super_admin", "teacher"]}>
                 <MonthlyAttendanceRegister />
               </RequireRole>
             }
@@ -1926,7 +1932,7 @@ function App() {
           <Route
             path="/fee-certificates"
             element={
-              <RequireRole roles={["admin", "superadmin"]}>
+              <RequireRole roles={["admin", "superadmin", "accounts", "account", "accountant"]}>
                 <FeeCertificates />
               </RequireRole>
             }

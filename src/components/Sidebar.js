@@ -833,6 +833,13 @@ export default function Sidebar({ headerHeight = 56 }) {
             roles: ["accounts", "account"],
           },
           {
+            key: "fee-certificates",
+            label: "Fee Certificates",
+            icon: "bi-file-earmark-check",
+            path: "/fee-certificates",
+            roles: ["accounts", "account", "accountant"],
+          },
+          {
             key: "expense-management-accounts",
             label: "Expense Management",
             icon: "bi-wallet2",
@@ -1112,6 +1119,7 @@ export default function Sidebar({ headerHeight = 56 }) {
           { key: "staff-leadership-admin", label: "Staff Leadership & Activities", icon: "bi-people-fill", path: "/staff-leadership", roles: ["admin", "superadmin"] }, // STAFF_LEADERSHIP_V14
           { key: "house-duty-admin", label: "House Duty, Assembly & Co-Curricular", icon: "bi-flag-fill", path: "/house-duty", roles: ["admin", "superadmin"] }, // HOUSE_DUTY_V15
           { key: "monthly-attendance-register", label: "Monthly Attendance", icon: "bi-calendar2-check", path: "/monthly-attendance-register" },
+          { key: "class-working-days", label: "Class Working Days", icon: "bi-calendar3", path: "/class-working-days" },
           { key: "department-management", label: "Department Management", icon: "bi-building-gear", path: "/department-management", roles: ["admin", "superadmin"] },
           { key: "ptm-management-admin", label: "PTM Management", icon: "bi-people-fill", path: "/ptm-management", roles: ["admin", "superadmin"] },
           { key: "online-classes-admin", label: "Online Classes", icon: "bi-camera-video", path: "/online-classes" },
@@ -1271,6 +1279,7 @@ export default function Sidebar({ headerHeight = 56 }) {
           { key: "subjects", label: "Subjects", icon: "bi-book", path: "/subjects" },
           { key: "students", label: "Students", icon: "bi-people", path: "/students" },
           { key: "monthly-attendance-register", label: "Monthly Attendance", icon: "bi-calendar2-check", path: "/monthly-attendance-register" },
+          { key: "class-working-days", label: "Class Working Days", icon: "bi-calendar3", path: "/class-working-days" },
           { key: "teacherAssignment", label: "Teacher Assignment", icon: "bi-person-check", path: "/teacher-assignment" },
           { key: "inchargeAssignment", label: "Incharge Assignment", icon: "bi-person-badge", path: "/incharge-assignment" },
           { key: "student-leadership-academic", label: "Student Leadership & Council", icon: "bi-award", path: "/student-leadership", roles: ["academic_coordinator", "coordinator"] }, // STUDENT_LEADERSHIP_V13
@@ -1395,6 +1404,8 @@ export default function Sidebar({ headerHeight = 56 }) {
         heading: "Daily Work",
         items: [
           { key: "mark-attendance", label: "Mark Attendance", icon: "bi-check2-square", path: "/mark-attendance" },
+          { key: "monthly-attendance-register", label: "Monthly Attendance", icon: "bi-calendar2-check", path: "/monthly-attendance-register" },
+          { key: "class-working-days", label: "Class Working Days", icon: "bi-calendar3", path: "/class-working-days" },
           { key: "attendance-calendar", label: "Attendance Calendar", icon: "bi-calendar2-check", path: "/attendance-calendar" },
           { key: "ptm-management-teacher", label: "PTM Feedback", icon: "bi-clipboard2-check", path: "/ptm-management" },
           { key: "assignments", label: "Legacy Assignments", icon: "bi-clipboard", path: "/assignments" },
