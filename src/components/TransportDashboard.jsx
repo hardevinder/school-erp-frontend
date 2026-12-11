@@ -4,6 +4,25 @@ import { Link, useNavigate } from "react-router-dom";
 import api from "../api";
 import "./TransportDashboard.css";
 import TransportFeeOverview from "./TransportFeeOverview";
+import TransportExpenseOverview from "./TransportExpenseOverview";
+import VehicleDocumentCompliance from "./VehicleDocumentCompliance";
+import ApexGpsOverview from "./ApexGpsOverview";
+import useTransportSections from "./useTransportSections";
+import ApexGpsMapDemo from "./ApexGpsMapDemo";
+
+function CollapsibleTransportSection({ id, title, preferences, children }) {
+  const expanded = !preferences.collapsed.includes(id);
+  return <section className="mb-3" aria-label={title}>
+    <button type="button" className="btn btn-light border w-100 d-flex justify-content-between align-items-center mb-2 text-start"
+      aria-expanded={expanded} aria-controls={`transport-section-${id}`}
+      disabled={preferences.loading || preferences.saving || Boolean(preferences.error)}
+      onClick={() => preferences.toggle(id)}>
+      <span className="fw-semibold">{title}</span>
+      <span>{expanded ? "Minimize" : "Expand"} <i className={`bi bi-chevron-${expanded ? "up" : "down"}`} aria-hidden="true" /></span>
+    </button>
+    {expanded && <div id={`transport-section-${id}`}>{children}</div>}
+  </section>;
+}
 
 /* ---------------- Roles helper ---------------- */
 const getRoleFlags = () => {
@@ -182,6 +201,8 @@ const Tile = ({ title, value, variant = "secondary", hint, to, onClick }) => {
 /* ---------------- Component ---------------- */
 export default function TransportDashboard() {
   const navigate = useNavigate();
+  const preferences = useTransportSections();
+  const [expenseRefreshKey, setExpenseRefreshKey] = useState(0);
   const { roles, isAdmin, isSuperadmin, isAccounts, isTransport, isDriver, isConductor } = useMemo(getRoleFlags, []);
 
   const storedPermissions = useMemo(() => {
@@ -559,6 +580,7 @@ export default function TransportDashboard() {
   }, [canViewLiveTracking]);
 
   const refreshAll = useCallback(() => {
+    setExpenseRefreshKey((value) => value + 1);
     fetchRoutes();
     fetchBuses();
     fetchRecentAssignments();
@@ -883,7 +905,8 @@ export default function TransportDashboard() {
                 {lastUpdated ? `Last updated: ${lastUpdated.toLocaleString("en-IN")}` : "—"}
               </div>
 
-              {/* Tiny summary pills */}
+      <CollapsibleTransportSection id="summary" title="Transport summary" preferences={preferences}>
+        {/* Tiny summary pills */}
               <div className="d-flex flex-wrap gap-2 mt-3">
                 <StatPill label="Drivers" value={staffCounts.drivers} tone="danger" to="/transport-staff" />
                 <StatPill label="Conductors" value={staffCounts.conductors} tone="danger" to="/transport-staff" />
@@ -902,7 +925,9 @@ export default function TransportDashboard() {
                   <StatPill label="Attendance Report" value="Open" tone="info" to="/transport-attendance-report" />
                 ) : null}
               </div>
-            </div>
+
+</CollapsibleTransportSection>
+                    </div>
 
             <div className="d-flex flex-wrap gap-2 align-items-center transport-controls">
               {/* Session control */}
@@ -959,6 +984,35 @@ export default function TransportDashboard() {
           </div>
         ) : null}
 
+        <div className="d-flex flex-wrap gap-2 align-items-center mb-3">
+          {(isTransport || isAdmin || isSuperadmin || isAccounts) && <button className="btn btn-primary" disabled={preferences.loading || preferences.saving || Boolean(preferences.error)} onClick={preferences.expensesOnly}>Expenses only</button>}
+          <button className="btn btn-outline-secondary" disabled={preferences.loading || preferences.saving || Boolean(preferences.error)} onClick={preferences.expandAll}>Expand all sections</button>
+          <small className="text-muted" role="status">{preferences.loading ? "Loading your preferences…" : preferences.saving ? "Saving…" : "Section preferences are saved to your account."}</small>
+        </div>
+        {preferences.error && <div className="alert alert-warning" role="alert">{preferences.error} <button className="btn btn-sm btn-outline-dark" onClick={preferences.retry}>Retry</button></div>}
+        {(isTransport || isAdmin || isSuperadmin) && (
+          <CollapsibleTransportSection id="vehicle-documents" title="Vehicle document compliance" preferences={preferences}>
+            <VehicleDocumentCompliance refreshKey={expenseRefreshKey} autoRefresh={autoRefresh} />
+          </CollapsibleTransportSection>
+        )}
+        {(isTransport || isAdmin || isSuperadmin || isAccounts) && <CollapsibleTransportSection id="expenses" title="Expenses overview" preferences={preferences}>
+          <TransportExpenseOverview refreshKey={expenseRefreshKey} autoRefresh={autoRefresh} />
+        </CollapsibleTransportSection>}
+
+        {process.env.REACT_APP_APEX_GPS_ENABLED === "true" && (isTransport || isSuperadmin) &&
+          <CollapsibleTransportSection id="apex-gps" title="GPS Fleet Overview" preferences={preferences}>
+            <ApexGpsOverview />
+          </CollapsibleTransportSection>
+        }
+
+
+        {process.env.NODE_ENV === "development" &&
+          process.env.REACT_APP_APEX_GPS_ENABLED === "true" &&
+          (isTransport || isSuperadmin) && (
+            <ApexGpsMapDemo />
+        )}
+
+<CollapsibleTransportSection id="shortcuts" title="Transport shortcuts" preferences={preferences}>
         {/* Quick Links */}
         <h2 className="h5 mt-4 mb-3">Transport workspace</h2>
         <div className="row g-3 mb-4 transport-shortcuts">
@@ -993,8 +1047,10 @@ export default function TransportDashboard() {
           ))}
         </div>
 
-        {canViewLiveTracking && (
-          <section className="card border-0 shadow-sm rounded-4 mb-3" aria-label="Transport Intelligence">
+
+</CollapsibleTransportSection>
+                {canViewLiveTracking && (
+          <CollapsibleTransportSection id="intelligence" title="Transport intelligence" preferences={preferences}><section className="card border-0 shadow-sm rounded-4 mb-3" aria-label="Transport Intelligence">
             <div className="card-body p-4">
               <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
                 <h5 className="fw-semibold mb-0"><i className="bi bi-stars me-2" />EduBridge Transport Intelligence</h5>
@@ -1032,13 +1088,14 @@ export default function TransportDashboard() {
                 </>
               ) : !intelligenceError ? <p className="text-muted mb-0">Loading today's transport briefing…</p> : null}
             </div>
-          </section>
+          </section></CollapsibleTransportSection>
         )}
 
         {canViewTransportFees && (
-          <TransportFeeOverview finance={transportFinance} canCollect={canCollectTransportFees} />
+          <CollapsibleTransportSection id="fees" title="Transport fees" preferences={preferences}><TransportFeeOverview finance={transportFinance} canCollect={canCollectTransportFees} /></CollapsibleTransportSection>
         )}
 
+<CollapsibleTransportSection id="metrics" title="Transport at a glance" preferences={preferences}>
         {/* KPI tiles */}
         <h2 className="h5 mb-3">Transport at a glance</h2>
         <div className="row g-3 mb-4 transport-metrics">
@@ -1055,9 +1112,11 @@ export default function TransportDashboard() {
           ))}
         </div>
 
-        {/* Recent Assignments */}
+
+</CollapsibleTransportSection>
+                {/* Recent Assignments */}
         {(isTransport || isAdmin || isSuperadmin || isAccounts) ? (
-          <div className="row g-4">
+          <CollapsibleTransportSection id="assignments" title="Recent student assignments" preferences={preferences}><div className="row g-4">
             <div className="col-12">
               <div className="card shadow-sm rounded-4 overflow-hidden">
                 <div className="card-header bg-white border-0 d-flex flex-wrap justify-content-between align-items-center gap-2">
@@ -1158,7 +1217,7 @@ export default function TransportDashboard() {
                 </div>
               </div>
             </div>
-          </div>
+          </div></CollapsibleTransportSection>
         ) : null}
 
         {/* Bootstrap Icons */}

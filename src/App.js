@@ -227,6 +227,7 @@ import FeeCertificates from "./pages/FeeCertificates";
 import useActiveStudent from "./hooks/useActiveStudent";
 
 import StudentTotalDueReport from "./pages/StudentTotalDueReport";
+import CollectionOutlookReport from "./pages/CollectionOutlookReport";
 import DirectPayPage from "./pages/DirectPayPage";
 import PaymentSuccessPage from "./pages/PaymentSuccessPage";
 import GatePass from "./pages/GatePass";
@@ -1147,6 +1148,11 @@ function App() {
           />
 
           {/* ✅ Student Total Due Report */}
+          <Route path="/reports/collection-outlook" element={
+            <RequireRole roles={["accounts", "admin", "superadmin"]}>
+              <CollectionOutlookReport />
+            </RequireRole>
+          } />
           <Route
             path="/reports/student-total-due"
             element={

@@ -8,7 +8,7 @@ import Sidebar from "./Sidebar";
 const mockSetWorkspace = jest.fn();
 jest.mock("../hooks/useRoles", () => ({ useRoles: () => ({ activeRole: "admin" }) }));
 jest.mock("../institution/InstitutionContext", () => ({ useInstitution: () => ({ isCollege: false }) }));
-jest.mock("../hooks/useWorkspace", () => ({ defaultWorkspaceForRole: () => "ERP", useWorkspace: () => ({ workspace: "ERP", setWorkspace: mockSetWorkspace }) }));
+jest.mock("../hooks/useWorkspace", () => ({ ...jest.requireActual("../hooks/useWorkspace"), defaultWorkspaceForRole: () => "ERP", useWorkspace: () => ({ workspace: "ERP", setWorkspace: mockSetWorkspace }) }));
 jest.mock("./dashboard/DashboardInsights", () => ({ WorkspaceTabs: () => null }));
 function Location() { const location = useLocation(); return <output>{location.pathname}{location.search}</output>; }
 test("search displays LMS links inside the ERP sidebar and opens the exact page directly", async () => {

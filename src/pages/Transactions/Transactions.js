@@ -20,6 +20,8 @@ import {
 } from "react-bootstrap";
 import ReceiptModal from "./ReceiptModal";
 import TransactionRemarks from "./TransactionRemarks";
+import TransactionOverview from "./TransactionOverview";
+import "./TransactionsOverview.css";
 import "./TransactionRemarks.css";
 import "bootstrap/dist/css/bootstrap.min.css";
 import DatePicker from "react-datepicker";
@@ -911,6 +913,8 @@ const Transactions = () => {
   const [showChequePopup, setShowChequePopup] = useState(false);
   const [remarks, setRemarks] = useState("");
   const [transactionDate, setTransactionDate] = useState(getTodayDateInput());
+  const [summaryUpdatedAt, setSummaryUpdatedAt] = useState(null);
+  const [summaryError, setSummaryError] = useState("");
   const [daySummary, setDaySummary] = useState({ data: [], grandTotal: 0 });
   const [searchAdmissionNumber, setSearchAdmissionNumber] = useState("");
   const [selectedAdmissionStudent, setSelectedAdmissionStudent] = useState(null);
@@ -1840,9 +1844,10 @@ const Transactions = () => {
 
     const routeFee = Number(row._routeFee || 0);
     const prevRec = Number(row._receivedVanFee || 0);
+    const previousConcession = Number(row._vanFeeConcession || 0);
     const cons = Number(row.Van_Fee_Concession || 0);
     const fine = Number(row.Van_Fine_Amount || 0);
-    const baseWithoutFine = Math.max(0, routeFee - prevRec - cons);
+    const baseWithoutFine = Math.max(0, routeFee - prevRec - previousConcession - cons);
 
     row.VanFee = Math.max(0, Number(row.VanFee || 0));
     row.Van_Fee_Remaining = Math.max(0, baseWithoutFine - (row.VanFee || 0));
@@ -2009,8 +2014,11 @@ const Transactions = () => {
           : "/transactions/summary/day-summary"
       );
       setDaySummary(response.data || { data: [], grandTotal: 0 });
+      setSummaryUpdatedAt(new Date());
+      setSummaryError("");
     } catch (error) {
       console.error("Error fetching day summary:", error);
+      setSummaryError("Could not refresh collection summary. Please retry.");
     }
   };
 
@@ -2645,7 +2653,8 @@ const Transactions = () => {
         const vanFields = canEditVanForHead
           ? {
               VanFee: 0,
-              Van_Fee_Concession: effectiveVanConcession,
+              // New collection input; earlier concessions stay in the balance metadata.
+              Van_Fee_Concession: 0,
               _vanFeeConcession: effectiveVanConcession,
               _routeFee: effectiveRouteFee,
               _receivedVanFee: effectiveReceivedVan,
@@ -2719,7 +2728,7 @@ const Transactions = () => {
               feeDetailCost,
               selectedRouteFee
             );
-            const inferredConcession = Number(baseRow.Van_Fee_Concession || 0) || 0;
+            const inferredConcession = Number(baseRow._vanFeeConcession || 0) || 0;
             const remaining = Math.max(0, Number(fallbackCost || 0) - inferredConcession);
             const vanFine = baseRow.Van_Fine_Amount || 0;
 
@@ -3505,135 +3514,12 @@ const Transactions = () => {
     });
   }, [daySummary?.paymentSummary, transactionModes]);
 
-  const cashCollection = useMemo(() => {
-    return paymentModeCollections
-      .filter((p) => String(p?.PaymentMode || "").trim().toLowerCase() === "cash")
-      .reduce((acc, p) => acc + Number(p?.TotalAmountCollected || 0), 0);
-  }, [paymentModeCollections]);
-
-  const totalVanConcessionDay = useMemo(
-    () => transactions.reduce((sum, t) => sum + (t.Van_Fee_Concession || 0), 0),
-    [transactions]
-  );
-
   return (
-    <div className="container-fluid mt-4">
-      <h2 className="mb-3 text-center">Transactions Management</h2>
+    <div className="container-fluid mt-4 transactions-workspace">
+      <header className="txn-page-header"><div><span className="txn-eyebrow"><i className="bi bi-receipt-cutoff" /> FEE COLLECTION</span><h1>Transactions Management</h1><p>Track collections, manage payments and access student receipts.</p></div><div className="txn-date"><i className="bi bi-calendar3" /> {formatDisplayDate(new Date())}</div></header>
+      <TransactionOverview summary={daySummary} paymentModes={paymentModeCollections} transportLabel={transportLabel} error={summaryError} updatedAt={summaryUpdatedAt} />
 
-      <div className="d-flex justify-content-between align-items-center mb-3">
-        <h4 className="fw-bold text-primary">Transaction Summary for Today</h4>
-        <span className="text-muted fs-6">{formatDisplayDate(new Date())}</span>
-      </div>
-
-      {daySummary && daySummary.data ? (
-        <Row className="mb-4 g-3">
-          <Col md={3}>
-            <Card className="shadow-sm border-0 h-100">
-              <Card.Body className="text-center">
-                <div className="small text-uppercase text-muted mb-1">Total Collection</div>
-                <div className="fs-3 fw-bold">{formatINR(daySummary.grandTotal || 0)}</div>
-                <Badge bg="success" className="mt-2">
-                  Cash: {formatINR(cashCollection)}
-                </Badge>
-              </Card.Body>
-            </Card>
-          </Col>
-
-          <Col md={2}>
-            <Card className="shadow-sm border-0 h-100">
-              <Card.Body className="text-center">
-                <div className="small text-uppercase text-muted mb-1">Fee Received</div>
-                <div className="fs-4 fw-bold">
-                  {formatINR(
-                    (daySummary.data || []).reduce(
-                      (acc, it) => acc + parseFloat(it.TotalFeeReceived || 0),
-                      0
-                    )
-                  )}
-                </div>
-              </Card.Body>
-            </Card>
-          </Col>
-
-          <Col md={2}>
-            <Card className="shadow-sm border-0 h-100">
-              <Card.Body className="text-center">
-                <div className="small text-uppercase text-muted mb-1">{transportLabel}</div>
-                <div className="fs-4 fw-bold">
-                  {formatINR(
-                    (daySummary.data || []).reduce(
-                      (acc, it) => acc + parseFloat(it.TotalVanFee || 0),
-                      0
-                    )
-                  )}
-                </div>
-              </Card.Body>
-            </Card>
-          </Col>
-
-          <Col md={2}>
-            <Card className="shadow-sm border-0 h-100">
-              <Card.Body className="text-center">
-                <div className="small text-uppercase text-muted mb-1">Concession</div>
-                <div className="fs-4 fw-bold">
-                  {formatINR(
-                    (daySummary.data || []).reduce(
-                      (acc, it) => acc + parseFloat(it.TotalConcession || 0),
-                      0
-                    )
-                  )}
-                </div>
-              </Card.Body>
-            </Card>
-          </Col>
-
-          <Col md={2}>
-            <Card className="shadow-sm border-0 h-100">
-              <Card.Body className="text-center">
-                <div className="small text-uppercase text-muted mb-1">{transportLabel} Cons.</div>
-                <div className="fs-4 fw-bold">{formatINR(totalVanConcessionDay)}</div>
-              </Card.Body>
-            </Card>
-          </Col>
-
-          <Col md={1}>
-            <Card className="shadow-sm border-0 h-100">
-              <Card.Body className="text-center">
-                <div className="small text-uppercase text-muted mb-1">Fine</div>
-                <div className="fs-4 fw-bold">
-                  {formatINR(
-                    (daySummary.data || []).reduce(
-                      (acc, it) => acc + parseFloat(it.TotalFine || 0),
-                      0
-                    )
-                  )}
-                </div>
-              </Card.Body>
-            </Card>
-          </Col>
-        </Row>
-      ) : (
-        <p className="text-center text-muted">Loading transaction summary...</p>
-      )}
-
-      <Row className="mb-4 g-3">
-        {paymentModeCollections.map((p) => (
-          <Col md={3} key={p.key}>
-            <Card className="shadow-sm border-0 h-100">
-              <Card.Body className="text-center">
-                <div className="small text-uppercase text-muted mb-1">
-                  {`${p.PaymentMode} Collection`}
-                </div>
-                <div className="fs-4 fw-bold">
-                  {formatINR(Number(p.TotalAmountCollected || 0))}
-                </div>
-              </Card.Body>
-            </Card>
-          </Col>
-        ))}
-      </Row>
-
-      <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+      <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2 txn-toolbar">
         <div className="d-flex align-items-center gap-2">
           <Form.Group className="mb-0" style={{ minWidth: 280 }}>
             <Form.Label className="mb-0" style={{ fontSize: 12 }}>
@@ -3654,7 +3540,7 @@ const Transactions = () => {
             </Form.Select>
           </Form.Group>
           <div className="form-text ms-2" style={{ fontSize: 12, color: "var(--edb-muted-text)" }}>
-            Pick session once — applies to collections.
+            Session applies to the summary, transactions and fee collection.
           </div>
         </div>
 
@@ -3686,8 +3572,10 @@ const Transactions = () => {
         </div>
       </div>
 
-      <div className="table-responsive">
+      <div className="txn-section-heading"><div><h2>Today’s transactions</h2><p>Transaction date is shown below; the time is when the entry was recorded (IST).</p></div><span>{transactions.filter(t => t.status !== "cancelled").length} entries</span></div>
+      <div className="table-responsive txn-ledger">
         <table className="table table-striped table-sm align-middle">
+          <caption className="visually-hidden">Today's recorded transactions for the selected academic session</caption>
           <thead className="table-light">
             <tr>
               <th>#</th>
@@ -5133,7 +5021,7 @@ const Transactions = () => {
                                             </span>
                                           </div>
                                           <div>
-                                            <strong>Concession:</strong>
+                                            <strong>Previously Given Concession:</strong>
                                             <span className="ms-1">
                                               {formatINR(feeDetail._vanFeeConcession || 0)}
                                             </span>
@@ -5265,7 +5153,6 @@ const Transactions = () => {
                                     const row = { ...updated[index] };
                                     const cons = parseNumberInput(e.target.value);
                                     row.Van_Fee_Concession = cons;
-                                    row._vanFeeConcession = cons;
 
                                     syncVanRemaining(row);
 

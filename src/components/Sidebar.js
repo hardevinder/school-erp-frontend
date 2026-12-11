@@ -4,7 +4,7 @@ import "bootstrap/dist/css/bootstrap.min.css";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useRoles } from "../hooks/useRoles";
 import { useInstitution } from "../institution/InstitutionContext"; // GLOBAL_INSTITUTION_UI_V2
-import { defaultWorkspaceForRole, useWorkspace } from "../hooks/useWorkspace";
+import { defaultWorkspaceForRole, isTransportWorkspaceRole, useWorkspace } from "../hooks/useWorkspace";
 import "./Sidebar.css";
 import { searchMenuItems } from "./menuSearch";
 import { WorkspaceTabs } from "./dashboard/DashboardInsights";
@@ -131,7 +131,9 @@ export default function Sidebar({ headerHeight = 56 }) {
   const location = useLocation();
   const { activeRole } = useRoles();
   const roleLower = (activeRole || "").toLowerCase();
-  const { workspace, setWorkspace } = useWorkspace(defaultWorkspaceForRole(roleLower));
+  const transportOnly = isTransportWorkspaceRole(roleLower);
+  const { workspace: savedWorkspace, setWorkspace } = useWorkspace(defaultWorkspaceForRole(roleLower));
+  const workspace = transportOnly ? "ERP" : savedWorkspace;
   const isMobile = useIsMobile();
   const { isCollege } = useInstitution();
   const initialExpanded = (() => {
@@ -181,7 +183,7 @@ export default function Sidebar({ headerHeight = 56 }) {
   const isAdmission = roleLower === "admission";
   const isLibrarian =
     roleLower === "librarian" || roleLower === "library" || roleLower === "libraryadmin";
-  const isTransport = roleLower === "transport" || roleLower === "transporter";
+  const isTransport = transportOnly;
   const isExamination = roleLower === "examination";
 
   const isInventoryAdmin = roleLower === "inventoryadmin";
@@ -1906,10 +1908,10 @@ export default function Sidebar({ headerHeight = 56 }) {
   }, [location.pathname]);
 
   useEffect(() => {
-    if (location.pathname === "/dashboard") return;
+    if (transportOnly || location.pathname === "/dashboard") return;
     const routeWorkspace = workspaceForPath(location.pathname);
     if (routeWorkspace !== workspace) setWorkspace(routeWorkspace);
-  }, [location.pathname, setWorkspace, workspace]);
+  }, [location.pathname, setWorkspace, workspace, transportOnly]);
 
   useEffect(() => {
     setSubmenuQuery("");
@@ -2010,6 +2012,7 @@ export default function Sidebar({ headerHeight = 56 }) {
         onClick={handleMenuClick}
         onGlobalClick={handleGlobalSearchClick}
         workspace={workspace}
+        transportOnly={transportOnly}
         onWorkspaceChange={handleWorkspaceChange}
       />
     );
@@ -2032,14 +2035,14 @@ export default function Sidebar({ headerHeight = 56 }) {
         {/* SIDEBAR_WORKSPACE_CONTEXT_V1: desktop shows context only; mobile keeps the ERP/LMS switcher in More. */}
         <div
           className={`sidebar-workspace-context ${isExpanded ? "is-expanded" : "is-collapsed"}`}
-          aria-label={`${workspace} workspace navigation`}
-          title={`${workspace} Workspace`}
+          aria-label={transportOnly ? "Transport navigation" : `${workspace} workspace navigation`}
+          title={transportOnly ? "Transport Dashboard" : `${workspace} Workspace`}
         >
           <span className="sidebar-workspace-context__icon" aria-hidden="true">
-            <i className={`bi ${workspace === "LMS" ? "bi-mortarboard" : "bi-buildings"}`} />
+            <i className={`bi ${transportOnly ? "bi-bus-front" : workspace === "LMS" ? "bi-mortarboard" : "bi-buildings"}`} />
           </span>
           <span className="sidebar-workspace-context__copy">
-            <strong>{workspace} Workspace</strong>
+            <strong>{transportOnly ? "Transport Dashboard" : `${workspace} Workspace`}</strong>
             <small>Navigation</small>
           </span>
         </div>
@@ -2057,7 +2060,7 @@ export default function Sidebar({ headerHeight = 56 }) {
               onFocus={() => {
                 if (!isExpanded) setIsExpanded(true);
               }}
-              aria-label="Search all ERP and LMS menus"
+              aria-label={transportOnly ? "Search transport menus" : "Search all ERP and LMS menus"}
             />
             {q && (
               <button
@@ -2075,13 +2078,13 @@ export default function Sidebar({ headerHeight = 56 }) {
 
         {q.trim() ? (
           <nav className="sidebar-search-results" aria-label="Global menu search results">
-            <div className="sidebar-search-results-heading" role="status">{globalSearchResults.length} results across ERP & LMS</div>
+            <div className="sidebar-search-results-heading" role="status">{globalSearchResults.length} {transportOnly ? "results in Transport" : "results across ERP & LMS"}</div>
             {globalSearchResults.map((item) => (
               <button key={item.path} type="button"
                 className={`sidebar-search-result ${isPathActive(item.path) ? "active" : ""}`}
                 onClick={() => handleGlobalSearchClick(item)}>
                 <i className={`bi ${item.icon || "bi-circle"}`} aria-hidden="true" />
-                <span><strong>{item.label}</strong><small>{item.workspace} · {item.group}</small></span>
+                <span><strong>{item.label}</strong><small>{!transportOnly && `${item.workspace} · `}{item.group}</small></span>
                 <i className="bi bi-arrow-up-right" aria-hidden="true" />
               </button>
             ))}
@@ -2288,7 +2291,7 @@ export default function Sidebar({ headerHeight = 56 }) {
 }
 
 /* ------- BottomNav Component ------- */
-function BottomNav({ items, moreItems, globalItems = [], isActive, onClick, onGlobalClick, workspace, onWorkspaceChange }) {
+function BottomNav({ items, moreItems, globalItems = [], isActive, onClick, onGlobalClick, workspace, onWorkspaceChange, transportOnly = false }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
 
@@ -2334,14 +2337,14 @@ function BottomNav({ items, moreItems, globalItems = [], isActive, onClick, onGl
           <div className="bn-scrim" onClick={() => setOpen(false)} aria-hidden="true" />
           <div className="bn-sheet" role="dialog" aria-modal="true" aria-label="All menu options">
             <div className="bn-sheet-handle" />
-            <div className="px-3 pt-2">
+            {!transportOnly && <div className="px-3 pt-2">
               <WorkspaceTabs value={workspace} onChange={(value) => { onWorkspaceChange(value); setOpen(false); }} />
-            </div>
+            </div>}
             <div className="bn-sheet-header">
               <input
                 className="form-control bn-search"
-                placeholder="Search ERP & LMS menus…"
-                aria-label="Search all ERP and LMS menus"
+                placeholder={transportOnly ? "Search transport menus…" : "Search ERP & LMS menus…"}
+                aria-label={transportOnly ? "Search transport menus" : "Search all ERP and LMS menus"}
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
               />
@@ -2366,7 +2369,7 @@ function BottomNav({ items, moreItems, globalItems = [], isActive, onClick, onGl
                   <i className={`bi ${it.icon}`} style={{ color: palette[i % palette.length] }} />
                   <div className="bn-li-text">
                     <div className="bn-li-title">{it.label}</div>
-                    {it.group && <div className="bn-li-sub">{q.trim() ? `${it.workspace} · ` : ""}{it.group}</div>}
+                    {it.group && <div className="bn-li-sub">{q.trim() && !transportOnly ? `${it.workspace} · ` : ""}{it.group}</div>}
                   </div>
                 </button>
               ))}

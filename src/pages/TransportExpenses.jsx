@@ -508,7 +508,7 @@ export default function TransportExpenses() {
     try {
       const { data } = await api.get(`/transport-expenses/${expense.id}/payments`);
       setPaymentPanel({ ...expense, ...data });
-      setPaymentForm({ amount: "", payment_date: today(), payment_mode: "", reference_no: "", remarks: "", request_id: globalThis.crypto.randomUUID() });
+      setPaymentForm({ amount: "", payment_date: today(), payment_mode: "", reference_no: "", remarks: "", request_id: window.crypto.randomUUID() });
     } catch (error) {
       Swal.fire("Error", error.response?.data?.message || "Failed to load payments", "error");
     } finally { setPaymentBusy(false); }

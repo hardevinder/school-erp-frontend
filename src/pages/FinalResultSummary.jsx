@@ -1,6 +1,7 @@
 // src/pages/FinalResultSummary.jsx
 import React, { useEffect, useRef, useState, useMemo } from "react";
 import api from "../api";
+import StudentPercentageDownload from "../components/StudentPercentageDownload";
 import Swal from "sweetalert2";
 import { Modal, Button, ProgressBar } from "react-bootstrap";
 
@@ -486,6 +487,7 @@ const FinalResultSummary = () => {
   });
 
   const [reportData, setReportData] = useState([]);
+  const [percentageSnapshot, setPercentageSnapshot] = useState(null);
   const [loading, setLoading] = useState(false);
   const [reportFormat, setReportFormatState] = useState(null);
   const reportFormatRef = useRef(null);
@@ -2253,6 +2255,7 @@ const FinalResultSummary = () => {
     }
 
     setLoading(true);
+    setPercentageSnapshot(null);
 
     const subjectComponentsPayload = (filters.subjectComponents || [])
       .filter((sc) => sc.subject_id)
@@ -2307,6 +2310,20 @@ const FinalResultSummary = () => {
       }
 
       setReportData(reportStudents);
+      const selectedExams = exams.filter(exam => exam_ids.some(id => String(id) === String(exam.id)));
+      const exportTerms = Array.from(new Map(selectedExams.filter(exam => exam.term_id).map(exam => [
+        String(exam.term_id),
+        { id: String(exam.term_id), name: exam.term?.name || exam.term_name || `Term-${exam.term_id}` },
+      ])).values());
+      setPercentageSnapshot({
+        students: reportStudents,
+        terms: exportTerms,
+        examNames: selectedExams.map(exam => exam.name),
+        sessionName: sessions.find(session => String(session.id) === String(session_id))?.name || String(session_id),
+        className: classList.find(item => String(item.id) === String(class_id))?.class_name || String(class_id),
+        sectionName: sections.find(item => String(item.id) === String(section_id))?.section_name || String(section_id),
+        filterKey: JSON.stringify(filters),
+      });
 
       setPdfMode("all");
       setPdfSingleId("");
@@ -4728,6 +4745,11 @@ const renderTeacherRemarksTermWise = (studentId) => {
 
         {!loading && reportData.length > 0 && (
           <div className="mt-4">
+            {percentageSnapshot && <StudentPercentageDownload
+              key={percentageSnapshot.filterKey}
+              snapshot={percentageSnapshot}
+              stale={percentageSnapshot.filterKey !== JSON.stringify(filters)}
+            />}
             <div className="panel mb-3">
               <div className="row g-2 align-items-end">
                 <div className="col-md-3">

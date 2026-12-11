@@ -9,11 +9,19 @@ import React, {
   useState,
 } from "react";
 import api from "../api";
+import { observeApexMovement } from "../utils/apexMovementTrail";
+import {
+  appendTrailPoint,
+  applyLocationUpdate,
+  mergeApexLocations,
+  withLiveAge,
+} from "../utils/liveBusLocations";
 import Swal from "sweetalert2";
 import {
   onBusLocationUpdated,
   onBusTripEnded,
   onBusTripStarted,
+  onSocketConnected,
   refreshSocketAuth,
 } from "../socket";
 import "./LiveBusTracking.css";
@@ -24,6 +32,8 @@ const GOOGLE_MAPS_API_KEY = String(
 const GOOGLE_MAP_ID = String(process.env.REACT_APP_GOOGLE_MAP_ID || "").trim();
 const DEFAULT_CENTER = { lat: 30.7333, lng: 76.7794 };
 const POLL_INTERVAL_MS = 15000;
+const AGE_TICK_MS = 5000;
+const DEFAULT_FRESH_SECONDS = 120;
 
 let googleMapsPromise = null;
 
@@ -112,6 +122,7 @@ const formatDateTime = (value) => {
 };
 
 const formatAge = (seconds) => {
+  if (seconds == null) return "—";
   const value = Number(seconds);
   if (!Number.isFinite(value)) return "—";
   if (value < 60) return `${Math.max(0, Math.round(value))} sec ago`;
@@ -120,6 +131,7 @@ const formatAge = (seconds) => {
 };
 
 const STATUS_META = {
+  reported: { label: "Last reported", tone: "info", color: "#0891b2" },
   live: { label: "Live", tone: "success", color: "#198754" },
   stale: { label: "Location Stale", tone: "warning", color: "#f59e0b" },
   waiting_for_location: {
@@ -181,11 +193,35 @@ export default function LiveBusTracking() {
   const mapRef = useRef(null);
   const markersRef = useRef(new Map());
   const trailPolylineRef = useRef(null);
+  const trailCasingRef = useRef(null);
+  const trailEndpointsRef = useRef([]);
+  const trailFittedKeyRef = useRef(null);
   const hasFittedRef = useRef(false);
+  const centeredBusIdRef = useRef(null);
+  const userPickedBusRef = useRef(false);
+  const selectedTripIdRef = useRef(null);
 
-  const [buses, setBuses] = useState([]);
+  const [driverBuses, setBuses] = useState([]);
+  const [apexBuses, setApexBuses] = useState([]);
+  const [apexTrails, setApexTrails] = useState({});
+  const [apexRevision, setApexRevision] = useState(0);
+  const [apexError, setApexError] = useState("");
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [freshSeconds, setFreshSeconds] = useState(DEFAULT_FRESH_SECONDS);
+  // Age driver GPS on a clock tick before merging, so a stale driver feed can
+  // fall back to the Apex position.
+  const buses = useMemo(
+    () =>
+      mergeApexLocations(
+        driverBuses.map((row) => withLiveAge(row, nowMs, freshSeconds)),
+        apexBuses,
+      ),
+    [driverBuses, apexBuses, nowMs, freshSeconds],
+  );
   const [selectedBusId, setSelectedBusId] = useState(null);
   const [trail, setTrail] = useState([]);
+  // The trip the trail belongs to: the active trip, or the bus's last completed trip.
+  const [trailTrip, setTrailTrip] = useState(null);
   const [loading, setLoading] = useState(true);
   const [trailLoading, setTrailLoading] = useState(false);
   const [mapReady, setMapReady] = useState(false);
@@ -194,6 +230,7 @@ export default function LiveBusTracking() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [autoRefresh, setAutoRefresh] = useState(true);
+  const [showAllOnMap, setShowAllOnMap] = useState(false);
   const [lastUpdated, setLastUpdated] = useState(null);
 
   const fetchLiveBuses = useCallback(async ({ silent = false } = {}) => {
@@ -206,6 +243,8 @@ export default function LiveBusTracking() {
         : [];
 
       setBuses(list);
+      const serverFresh = Number(response?.data?.fresh_within_seconds);
+      if (Number.isFinite(serverFresh) && serverFresh > 0) setFreshSeconds(serverFresh);
       setLastUpdated(new Date(response?.data?.generated_at || Date.now()));
       setError("");
 
@@ -234,6 +273,52 @@ export default function LiveBusTracking() {
   }, [fetchLiveBuses]);
 
   useEffect(() => {
+    if (process.env.REACT_APP_APEX_GPS_ENABLED !== "true") return undefined;
+    let active = true;
+    let pending = false;
+    const refresh = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const { data } = await api.get("/apex-gps/locations", { timeout: 20000 });
+        if (data?.state !== "connected" || !Array.isArray(data.buses)) throw new Error("Unavailable");
+        if (active) {
+          setApexBuses(data.buses);
+          setApexError("");
+          setApexTrails(previous => {
+            const next = {};
+            for (const bus of data.buses) {
+              if (bus.status === "available") {
+                next[bus.id] = observeApexMovement(previous[bus.id], bus.location);
+              }
+            }
+            return next;
+          });
+        }
+      } catch (err) {
+        if (active) {
+          setApexBuses([]);
+          setApexTrails({});
+          setApexError([403, 404].includes(err?.response?.status)
+            ? "Apex Secure tracking is not enabled for this account or workspace."
+            : "Apex Secure locations are unavailable. Driver GPS remains available.");
+        }
+      } finally { pending = false; }
+    };
+    refresh();
+    const timer = autoRefresh ? window.setInterval(() => {
+      if (document.visibilityState === "visible") refresh();
+    }, 60000) : null;
+    return () => { active = false; if (timer) window.clearInterval(timer); };
+  }, [autoRefresh, apexRevision]);
+
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), AGE_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
     if (!autoRefresh) return undefined;
 
     const timer = window.setInterval(() => {
@@ -257,39 +342,25 @@ export default function LiveBusTracking() {
     });
 
     const offLocation = onBusLocationUpdated((payload) => {
-      const busId = Number(payload?.busId);
-      if (!busId) return;
-
-      setBuses((current) =>
-        current.map((item) => {
-          if (Number(item.bus?.id) !== busId) return item;
-
-          return normalizeLiveRow({
-            ...item,
-            tracking_status: "live",
-            trip: item.trip || {
-              id: payload.tripId,
-              trip_type: payload.tripType,
-              status: "started",
-            },
-            location: {
-              latitude: payload.latitude,
-              longitude: payload.longitude,
-              accuracy_meters: payload.accuracyMeters,
-              recorded_at: payload.recordedAt,
-              age_seconds: 0,
-              is_fresh: true,
-            },
-          });
-        }),
-      );
+      if (!Number(payload?.busId)) return;
+      setBuses((current) => current.map((item) => applyLocationUpdate(item, payload)));
+      if (Number(payload.tripId) === Number(selectedTripIdRef.current)) {
+        setTrail((current) => appendTrailPoint(current, payload));
+      }
+      setNowMs(Date.now());
       setLastUpdated(new Date());
+    });
+
+    // Catch up on anything missed while the socket was disconnected.
+    const offConnected = onSocketConnected(() => {
+      fetchLiveBuses({ silent: true });
     });
 
     return () => {
       offStarted();
       offEnded();
       offLocation();
+      offConnected();
     };
   }, [fetchLiveBuses]);
 
@@ -332,6 +403,10 @@ export default function LiveBusTracking() {
       markersRef.current.clear();
       trailPolylineRef.current?.setMap(null);
       trailPolylineRef.current = null;
+      trailCasingRef.current?.setMap(null);
+      trailCasingRef.current = null;
+      trailEndpointsRef.current.forEach((marker) => marker.setMap(null));
+      trailEndpointsRef.current = [];
       mapRef.current = null;
     };
   }, []);
@@ -367,6 +442,29 @@ export default function LiveBusTracking() {
     [buses, selectedBusId],
   );
 
+  // By default the map shows only the selected bus; "Show all buses" restores
+  // the fleet overview.
+  const mapBuses = useMemo(
+    () => (showAllOnMap ? filteredBuses : selectedBus ? [selectedBus] : []),
+    [showAllOnMap, filteredBuses, selectedBus],
+  );
+
+  const selectedHasLocation =
+    toNumber(selectedBus?.location?.latitude) !== null &&
+    toNumber(selectedBus?.location?.longitude) !== null;
+
+  // Until the user picks a bus, prefer one that can actually be shown on the map.
+  useEffect(() => {
+    if (userPickedBusRef.current || selectedHasLocation) return;
+    const hasLocation = (item) =>
+      toNumber(item.location?.latitude) !== null &&
+      toNumber(item.location?.longitude) !== null;
+    const candidate =
+      buses.find((item) => item.tracking_status === "live" && hasLocation(item)) ||
+      buses.find(hasLocation);
+    if (candidate) setSelectedBusId(Number(candidate.bus?.id));
+  }, [buses, selectedHasLocation]);
+
   useEffect(() => {
     if (!mapReady || !mapRef.current || !window.google?.maps) return;
 
@@ -374,7 +472,7 @@ export default function LiveBusTracking() {
     const bounds = new window.google.maps.LatLngBounds();
     let markerCount = 0;
 
-    filteredBuses.forEach((item) => {
+    mapBuses.forEach((item) => {
       const busId = Number(item.bus?.id);
       const latitude = toNumber(item.location?.latitude);
       const longitude = toNumber(item.location?.longitude);
@@ -396,7 +494,10 @@ export default function LiveBusTracking() {
           icon: makeMarkerIcon(meta.color, selected),
           zIndex: selected ? 1000 : 100,
         });
-        marker.addListener("click", () => setSelectedBusId(busId));
+        marker.addListener("click", () => {
+          userPickedBusRef.current = true;
+          setSelectedBusId(busId);
+        });
         markersRef.current.set(busId, marker);
       } else {
         marker.setMap(mapRef.current);
@@ -415,63 +516,187 @@ export default function LiveBusTracking() {
       if (!visibleIds.has(busId)) marker.setMap(null);
     });
 
-    if (markerCount > 0 && !hasFittedRef.current) {
-      mapRef.current.fitBounds(bounds, 70);
-      hasFittedRef.current = true;
-    }
-  }, [filteredBuses, mapReady, selectedBusId]);
-
-  const loadTripTrail = useCallback(async (tripId) => {
-    if (!tripId) {
-      setTrail([]);
+    if (showAllOnMap) {
+      centeredBusIdRef.current = null;
+      if (markerCount > 0 && !hasFittedRef.current) {
+        mapRef.current.fitBounds(bounds, 70);
+        hasFittedRef.current = true;
+      }
       return;
     }
 
-    setTrailLoading(true);
-    try {
-      const response = await api.get(`/bus-trips/${tripId}/locations`, {
-        params: { limit: 300 },
-      });
-      setTrail(Array.isArray(response?.data?.locations) ? response.data.locations : []);
-    } catch (trailError) {
-      console.error("Trip trail error:", trailError);
-      setTrail([]);
-    } finally {
-      setTrailLoading(false);
+    // Centre once per selection, so manual panning isn't undone by each GPS update.
+    hasFittedRef.current = false;
+    const busId = Number(selectedBus?.bus?.id) || null;
+    if (markerCount > 0 && centeredBusIdRef.current !== busId) {
+      mapRef.current.panTo(bounds.getCenter());
+      mapRef.current.setZoom(16);
+      centeredBusIdRef.current = busId;
     }
-  }, []);
+  }, [mapBuses, mapReady, selectedBusId, selectedBus, showAllOnMap]);
 
+  selectedTripIdRef.current = selectedBus?.trip?.id ?? null;
+
+  const selectedTrailBusId = Number(selectedBus?.bus?.id) || null;
+  const selectedActiveTripId = selectedBus?.trip?.id ?? null;
+
+  const usesApex = selectedBus?.location?.source === "apex";
+  const apexMovement = usesApex ? apexTrails[selectedTrailBusId] : null;
+  const displayedTrail = useMemo(() => usesApex ? (apexMovement?.points || []) : trail, [usesApex, apexMovement, trail]);
+  const displayedTrip = useMemo(() => usesApex ? (apexMovement ? {
+    id: `apex-${selectedTrailBusId}-${apexMovement.id}`,
+    isActive: !apexMovement.stopped,
+  } : null) : trailTrip, [usesApex, apexMovement, selectedTrailBusId, trailTrip]);
+
+  // Active trip -> its live trail. No active trip -> the most recent completed
+  // trip that recorded GPS, so the route the bus last covered is still visible.
   useEffect(() => {
-    loadTripTrail(selectedBus?.trip?.id);
-  }, [selectedBus?.trip?.id, loadTripTrail]);
+    let cancelled = false;
+
+    const load = async () => {
+      if (!selectedTrailBusId || usesApex) {
+        setTrailLoading(false);
+        setTrail([]);
+        setTrailTrip(null);
+        return;
+      }
+
+      setTrailLoading(true);
+      try {
+        let trip = null;
+        if (selectedActiveTripId) {
+          trip = { id: selectedActiveTripId, isActive: true };
+        } else {
+          const { data } = await api.get("/bus-trips/history", {
+            params: { bus_id: selectedTrailBusId, status: "completed", limit: 5 },
+          });
+          const recent = Array.isArray(data?.trips) ? data.trips : [];
+          const withGps = recent.find((item) => item.latest_latitude != null);
+          trip = withGps ? { ...withGps, isActive: false } : null;
+        }
+
+        if (!trip) {
+          if (!cancelled) {
+            setTrail([]);
+            setTrailTrip(null);
+          }
+          return;
+        }
+
+        const { data } = await api.get(`/bus-trips/${trip.id}/locations`, {
+          params: { limit: 1000 },
+        });
+        if (cancelled) return;
+        setTrail(Array.isArray(data?.locations) ? data.locations : []);
+        setTrailTrip({ ...(data?.trip || {}), ...trip });
+      } catch (trailError) {
+        console.error("Trip trail error:", trailError);
+        if (!cancelled) {
+          setTrail([]);
+          setTrailTrip(null);
+        }
+      } finally {
+        if (!cancelled) setTrailLoading(false);
+      }
+    };
+
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedTrailBusId, selectedActiveTripId, usesApex]);
 
   useEffect(() => {
     if (!mapReady || !mapRef.current || !window.google?.maps) return;
+    const { maps } = window.google;
 
-    trailPolylineRef.current?.setMap(null);
-    trailPolylineRef.current = null;
-
-    const path = trail
+    const path = displayedTrail
       .map((point) => ({
         lat: toNumber(point.latitude),
         lng: toNumber(point.longitude),
       }))
       .filter((point) => point.lat !== null && point.lng !== null);
 
-    if (path.length < 2) return;
+    trailEndpointsRef.current.forEach((marker) => marker.setMap(null));
+    trailEndpointsRef.current = [];
 
-    trailPolylineRef.current = new window.google.maps.Polyline({
-      path,
-      geodesic: true,
-      strokeColor: "#0d6efd",
-      strokeOpacity: 0.85,
-      strokeWeight: 5,
-      map: mapRef.current,
-    });
-  }, [trail, mapReady]);
+    if (path.length < 2) {
+      trailPolylineRef.current?.setMap(null);
+      trailPolylineRef.current = null;
+      trailCasingRef.current?.setMap(null);
+      trailCasingRef.current = null;
+      return;
+    }
+
+    const isLastTrip = displayedTrip && !displayedTrip.isActive;
+    const color = isLastTrip ? "#7c3aed" : "#0d6efd";
+    const arrow = {
+      icon: {
+        path: maps.SymbolPath.FORWARD_OPEN_ARROW,
+        scale: 2.5,
+        strokeColor: "#ffffff",
+        strokeWeight: 2,
+      },
+      offset: "40px",
+      repeat: "90px",
+    };
+
+    if (!trailCasingRef.current) {
+      trailCasingRef.current = new maps.Polyline({
+        geodesic: true,
+        strokeColor: "#ffffff",
+        strokeOpacity: 0.95,
+        strokeWeight: 10,
+        zIndex: 40,
+        map: mapRef.current,
+      });
+    }
+    if (!trailPolylineRef.current) {
+      trailPolylineRef.current = new maps.Polyline({
+        geodesic: true,
+        strokeOpacity: 0.9,
+        strokeWeight: 6,
+        zIndex: 50,
+        map: mapRef.current,
+      });
+    }
+    trailCasingRef.current.setPath(path);
+    trailPolylineRef.current.setPath(path);
+    trailPolylineRef.current.setOptions({ strokeColor: color, icons: [arrow] });
+
+    const endpoint = (position, fill, title) =>
+      new maps.Marker({
+        map: mapRef.current,
+        position,
+        title,
+        zIndex: 60,
+        icon: {
+          path: maps.SymbolPath.CIRCLE,
+          scale: 7,
+          fillColor: fill,
+          fillOpacity: 1,
+          strokeColor: "#ffffff",
+          strokeWeight: 3,
+        },
+      });
+    trailEndpointsRef.current = [
+      endpoint(path[0], "#16a34a", "Trip start"),
+      ...(isLastTrip ? [endpoint(path[path.length - 1], "#dc2626", "Trip end")] : []),
+    ];
+
+    // Frame the whole route once per trip; later live points don't refit.
+    const key = displayedTrip?.id ?? null;
+    if (key !== null && trailFittedKeyRef.current !== key) {
+      const bounds = new maps.LatLngBounds();
+      path.forEach((point) => bounds.extend(point));
+      mapRef.current.fitBounds(bounds, 70);
+      trailFittedKeyRef.current = key;
+    }
+  }, [displayedTrail, displayedTrip, mapReady]);
 
   const focusBus = (item) => {
     const busId = Number(item.bus?.id);
+    userPickedBusRef.current = true;
     setSelectedBusId(busId || null);
 
     const latitude = toNumber(item.location?.latitude);
@@ -489,12 +714,14 @@ export default function LiveBusTracking() {
       stale: 0,
       waiting: 0,
       notStarted: 0,
+      reported: 0,
     };
 
     buses.forEach((item) => {
       if (item.tracking_status === "live") result.live += 1;
       else if (item.tracking_status === "stale") result.stale += 1;
       else if (item.tracking_status === "waiting_for_location") result.waiting += 1;
+      else if (item.tracking_status === "reported") result.reported += 1;
       else result.notStarted += 1;
     });
 
@@ -540,10 +767,18 @@ export default function LiveBusTracking() {
             />
             Auto refresh
           </label>
+          <label className="lbt-auto-refresh">
+            <input
+              type="checkbox"
+              checked={showAllOnMap}
+              onChange={(event) => setShowAllOnMap(event.target.checked)}
+            />
+            Show all buses on map
+          </label>
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => fetchLiveBuses()}
+            onClick={() => { fetchLiveBuses(); setApexRevision(value => value + 1); }}
             disabled={loading}
           >
             <i className="bi bi-arrow-clockwise me-1" />
@@ -561,6 +796,8 @@ export default function LiveBusTracking() {
       </div>
 
       {error && <div className="alert alert-danger">{error}</div>}
+      {apexError && <div className="alert alert-warning" role="status">{apexError}</div>}
+      {apexBuses.length > 0 && <p className="small text-muted">Apex Secure: {stats.reported} last reported locations. Refreshes every minute when auto refresh is enabled; provider timezone and freshness are unconfirmed.</p>}
 
       <div className="lbt-layout">
         <aside className="lbt-sidebar-panel">
@@ -579,6 +816,7 @@ export default function LiveBusTracking() {
             >
               <option value="all">All tracking statuses</option>
               <option value="live">Live</option>
+              <option value="reported">Last reported (Apex Secure)</option>
               <option value="stale">Location stale</option>
               <option value="waiting_for_location">Waiting for GPS</option>
               <option value="trip_not_started">Trip not started</option>
@@ -623,7 +861,7 @@ export default function LiveBusTracking() {
                           ? `${safeText(item.trip.trip_type).toUpperCase()} trip`
                           : "No active trip"}
                       </span>
-                      <span>{formatAge(item.location?.age_seconds)}</span>
+                      <span>{item.location?.source === "apex" ? "Apex Secure" : formatAge(item.location?.age_seconds)}</span>
                     </div>
                   </button>
                 );
@@ -644,6 +882,13 @@ export default function LiveBusTracking() {
             </div>
           )}
 
+          {mapReady && !mapError && !showAllOnMap && selectedBus && !selectedHasLocation && (
+            <div className="lbt-map-message">
+              <strong>{safeText(selectedBus.bus?.bus_no, "This bus")}</strong>
+              <span>No GPS location is available for this bus yet.</span>
+            </div>
+          )}
+
           {!mapReady && !mapError && (
             <div className="lbt-map-message">
               <span className="spinner-border spinner-border-sm" />
@@ -658,6 +903,10 @@ export default function LiveBusTracking() {
                 {meta.label}
               </span>
             ))}
+            <span>
+              <i className="lbt-trail-swatch" />
+              Last route
+            </span>
           </div>
         </main>
 
@@ -694,13 +943,36 @@ export default function LiveBusTracking() {
                 </dl>
               </div>
 
+              {!usesApex && trailTrip && !trailTrip.isActive && (
+                <div className="lbt-detail-section">
+                  <h4>
+                    <i className="lbt-trail-swatch" /> Last Route
+                  </h4>
+                  <dl>
+                    <div><dt>Type</dt><dd>{safeText(trailTrip.trip_type).toUpperCase()}</dd></div>
+                    <div><dt>Started</dt><dd>{formatDateTime(trailTrip.started_at)}</dd></div>
+                    <div><dt>Ended</dt><dd>{formatDateTime(trailTrip.ended_at)}</dd></div>
+                    <div><dt>GPS Points</dt><dd>{trail.length}</dd></div>
+                  </dl>
+                </div>
+              )}
+
+              {usesApex && <div className="lbt-detail-section">
+                <h4>APEX observed path</h4>
+                <p>{apexMovement?.stopped ? "Stopped for 30+ minutes — last path highlighted." : displayedTrail.length > 1 ? "Movement path highlighted." : "Waiting for movement and new GPS reports…"}</p>
+                <p className="small text-muted">Collected while this page is open; cleared on reload. Lines connect sampled locations and may not follow every road. Blue: current path. Purple: completed path.</p>
+              </div>}
+
               <div className="lbt-detail-section">
                 <h4>Latest GPS</h4>
                 <dl>
-                  <div><dt>Updated</dt><dd>{formatDateTime(selectedBus.location?.recorded_at)}</dd></div>
+                  <div><dt>Source</dt><dd>{selectedBus.location?.source === "apex" ? "Apex Secure" : selectedBus.location ? "Driver GPS" : "—"}</dd></div>
+                  <div><dt>Updated</dt><dd>{selectedBus.location?.source === "apex" ? `${selectedBus.location.reportedAt || "Unknown"} (provider time)` : formatDateTime(selectedBus.location?.recorded_at)}</dd></div>
+                  {selectedBus.location?.source === "apex" && <><div><dt>Speed</dt><dd>{selectedBus.location.speed == null ? "—" : `${selectedBus.location.speed} km/h`}</dd></div><div><dt>Ignition</dt><dd>{selectedBus.location.ignition}</dd></div></>}
+                  {selectedBus.location?.source !== "apex" && selectedBus.location?.speed_kmh != null && <div><dt>Speed</dt><dd>{`${Math.round(selectedBus.location.speed_kmh)} km/h`}</dd></div>}
                   <div><dt>Age</dt><dd>{formatAge(selectedBus.location?.age_seconds)}</dd></div>
                   <div><dt>Accuracy</dt><dd>{selectedBus.location?.accuracy_meters != null ? `${Math.round(selectedBus.location.accuracy_meters)} m` : "—"}</dd></div>
-                  <div><dt>Trail Points</dt><dd>{trailLoading ? "Loading…" : trail.length}</dd></div>
+                  <div><dt>Trail Points</dt><dd>{!usesApex && trailLoading ? "Loading…" : displayedTrail.length}</dd></div>
                 </dl>
 
                 {selectedBus.location ? (
@@ -712,7 +984,7 @@ export default function LiveBusTracking() {
                     Copy coordinates
                   </button>
                 ) : (
-                  <div className="lbt-no-location">Driver has not sent a GPS location yet.</div>
+                  <div className="lbt-no-location">No GPS location is available for this bus yet.</div>
                 )}
               </div>
             </>

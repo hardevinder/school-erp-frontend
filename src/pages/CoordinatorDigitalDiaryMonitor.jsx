@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import api from "../api";
 import Swal from "sweetalert2";
+import DiaryCoveragePanel from "../components/DiaryCoveragePanel";
 
 const PAGE_SIZE = 25;
 
@@ -1433,6 +1434,8 @@ function ManageDiaries() {
           </div>
         </div>
       </div>
+
+      {isAdminLikeUI() && <DiaryCoveragePanel sessions={sessions} refreshKey={diaries} />}
 
       <div className="card border-0 shadow-sm rounded-4 mb-3">
         <div className="card-body p-3">

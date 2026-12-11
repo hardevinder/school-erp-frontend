@@ -9,6 +9,7 @@ import React, {
   useCallback,
 } from "react";
 import api from "../api";
+import DailyCollection from "./dashboard/DailyCollection";
 import "./dashboard/ClassicDashboardTheme.css";
 import {
   DashboardLayoutProvider,
@@ -640,6 +641,14 @@ const Dashboard = () => {
   );
   const pendingTillDate = Number(feeOutlook?.grandTotals?.totalDueTillDate || 0);
   const pendingWholeSession = Number(feeOutlook?.grandTotals?.totalDueAllTime || 0);
+  const openCollectionReport = (metric, feeType = "all") => {
+    if (!selectedSessionId) return;
+    const params = new URLSearchParams({
+      session_id: String(selectedSessionId), metric, feeType,
+      tillDate: String(feeOutlook?.tillDate || new Date().toISOString().slice(0, 10)).slice(0, 10),
+    });
+    navigate(`/reports/collection-outlook?${params}`);
+  };
   const receivedSession = totalFeeReceived + totalVanFee;
   const expectedSessionCollection = receivedSession + pendingWholeSession;
   const futureSessionPending = Math.max(pendingWholeSession - pendingTillDate, 0);
@@ -1464,10 +1473,10 @@ const Dashboard = () => {
           title="Institution Snapshot"
           subtitle="Key operational numbers for the selected academic session."
         />
-        <div className="row g-4 mb-4">
+        <div className="row g-4 mb-4 institution-snapshot">
           {/* Recent Enquiries */}
           <div className="col-12 col-lg-4">
-            <div className="card shadow-lg h-100 hover-lift">
+            <div className="card shadow-lg hover-lift snapshot-enquiries">
               <div
                 className="card-header d-flex justify-content-between align-items-center text-white"
                 style={{
@@ -1581,6 +1590,7 @@ const Dashboard = () => {
                 </div>
               ))}
             </DashboardGrid>
+            <DailyCollection sessionId={selectedSessionId} autoRefresh={autoRefresh} />
           </div>
         </div>
         </DashboardSection>
@@ -1617,6 +1627,7 @@ const Dashboard = () => {
                       <div className="d-grid place-items-center rounded-4 flex-shrink-0" style={{ width: 48, height: 48, display: "grid", placeItems: "center", color: card.color, background: card.soft }}><i className={`bi ${card.icon} fs-4`} /></div>
                     </div>
                     {card.percent && <div className="progress mt-3" style={{ height: 7, background: mixHex(dashboardTheme.primary, dashboardTheme.surface, 0.88) }}><div className="progress-bar" style={{ width: `${card.value}%`, background: card.color }} /></div>}
+                    <button className="btn btn-link stretched-link p-0 mt-2 text-start" disabled={!selectedSessionId} onClick={() => openCollectionReport({ "Pending Till Date": "pending", "Whole Session Pending": "sessionPending", "Expected Session Collection": "expected", "Collection Progress": "received" }[card.label])}>View students <i className="bi bi-arrow-right" /></button>
                   </div>
                 </div>
               </div>
@@ -1651,10 +1662,20 @@ const Dashboard = () => {
                       <div className="progress" style={{ height: 10, background: mixHex(item.color, dashboardTheme.surface, 0.86) }}><div className="progress-bar" role="progressbar" aria-label={`${item.title} received percentage`} style={{ width: `${receivedPercent}%`, background: item.color }} /></div>
                     </div>
                     <div className="row g-2">
-                      <div className="col-6 col-xl-3"><div className="rounded-3 bg-white bg-opacity-75 border p-3 h-100"><div className="small text-muted mb-1">Received</div><div className="fw-bold" style={{ color: item.color }}>{loading.report ? "…" : formatCurrency(item.received)}</div></div></div>
-                      <div className="col-6 col-xl-3"><div className="rounded-3 bg-white bg-opacity-75 border p-3 h-100"><div className="small text-muted mb-1">Pending Till Date</div><div className="fw-bold text-danger">{loading.finance ? "…" : formatCurrency(item.data.till)}</div></div></div>
-                      <div className="col-6 col-xl-3"><div className="rounded-3 bg-white bg-opacity-75 border p-3 h-100"><div className="small text-muted mb-1">Total Till Date</div><div className="fw-bold text-dark">{loading.finance ? "…" : formatCurrency(totalTillDate)}</div></div></div>
-                      <div className="col-6 col-xl-3"><div className="rounded-3 bg-white bg-opacity-75 border p-3 h-100"><div className="small text-muted mb-1">Session Pending</div><div className="fw-bold" style={{ color: dashboardTheme.accent }}>{loading.finance ? "…" : formatCurrency(item.data.whole)}</div></div></div>
+                      {[
+                        { label: "Received", metric: "received", value: item.received, color: item.color },
+                        { label: "Pending Till Date", metric: "pending", value: item.data.till, color: "var(--bs-danger)" },
+                        { label: "Total Till Date", metric: "tillTotal", value: totalTillDate, color: "var(--edb-text)" },
+                        { label: "Session Pending", metric: "sessionPending", value: item.data.whole, color: dashboardTheme.accent },
+                      ].map((detail) => <div className="col-6 col-xl-3" key={detail.metric}>
+                        <button type="button" className="rounded-3 bg-white bg-opacity-75 border p-3 h-100 w-100 text-start"
+                          disabled={!selectedSessionId} onClick={() => openCollectionReport(detail.metric, item.title === "Van Fee" ? "van" : "academic")}
+                          aria-label={`${item.title}: ${detail.label} — view students`}>
+                          <div className="small text-muted mb-1">{detail.label}</div>
+                          <div className="fw-bold" style={{ color: detail.color }}>{loading.finance || loading.report ? "…" : formatCurrency(detail.value)}</div>
+                          <div className="small text-primary mt-1">View students →</div>
+                        </button>
+                      </div>)}
                     </div>
                   </div>
                 </div>

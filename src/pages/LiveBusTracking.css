@@ -371,3 +371,12 @@
   .lbt-detail-panel { display: block; }
   .lbt-detail-section { margin-top: 15px; }
 }
+.lbt-trail-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 4px;
+  margin-right: 4px;
+  vertical-align: middle;
+  border-radius: 2px;
+  background: #7c3aed;
+}

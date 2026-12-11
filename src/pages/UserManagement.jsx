@@ -456,6 +456,43 @@ const UserManagement = () => {
     }
   };
 
+  const handleEnable = async (user) => {
+    const userName = user.name || user.username || "this user";
+    const result = await Swal.fire({
+      titleText: `Enable ${userName}?`,
+      text: "This will restore login access for this account.",
+      icon: "question",
+      showCancelButton: true,
+      confirmButtonText: "Enable User",
+      cancelButtonText: "Cancel",
+      customClass: { popup: "users-swal" },
+      ...swalButtons,
+    });
+
+    if (!result.isConfirmed) return;
+
+    try {
+      showSaving("Enabling user...");
+      await api.put(`/users/${user.id}/enable`);
+      setUsers((current) =>
+        current.map((item) =>
+          item.id === user.id ? { ...item, status: "active" } : item
+        )
+      );
+      const refreshed = await fetchUsers({ showLoader: false, silent: true });
+      Swal.close();
+      await showSuccess(
+        "User Enabled",
+        refreshed
+          ? `${userName} has been enabled successfully.`
+          : `${userName} has been enabled, but the list could not refresh automatically. Please use Refresh.`
+      );
+    } catch (error) {
+      Swal.close();
+      await showApiError(error, "Failed to enable user");
+    }
+  };
+
   const handleDelete = async (userId, userName = "this user") => {
     const result = await Swal.fire({
       title: `Delete ${userName}?`,
@@ -809,7 +846,8 @@ const UserManagement = () => {
                   <th>Username</th>
                   <th>Email</th>
                   <th>Roles</th>
-                  <th className="text-end" style={{ width: 160 }}>
+                  <th>Status</th>
+                  <th className="text-end" style={{ width: 220 }}>
                     Actions
                   </th>
                 </tr>
@@ -819,7 +857,7 @@ const UserManagement = () => {
                 {loading ? (
                   Array.from({ length: 7 }).map((_, index) => (
                     <tr key={`loading-${index}`}>
-                      <td colSpan={6}>
+                      <td colSpan={7}>
                         <div className="users-skeleton-row" />
                       </td>
                     </tr>
@@ -868,7 +906,25 @@ const UserManagement = () => {
                       </td>
 
                       <td>
+                        <span className={`badge ${user.status === "disabled" ? "bg-warning text-dark" : "bg-success"}`}>
+                          {user.status === "disabled" ? "Disabled" : "Active"}
+                        </span>
+                      </td>
+
+                      <td>
                         <div className="users-action-group">
+                          {user.status === "disabled" && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-success"
+                              onClick={() => handleEnable(user)}
+                              disabled={refreshing}
+                              title="Enable user"
+                            >
+                              <i className="bi bi-unlock me-1" />
+                              Enable
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="users-icon-btn users-icon-btn--edit"
@@ -892,7 +948,7 @@ const UserManagement = () => {
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={6}>
+                    <td colSpan={7}>
                       <div className="users-empty-state">
                         <span>
                           <i className="bi bi-search" />

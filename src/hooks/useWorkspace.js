@@ -6,6 +6,9 @@ export const WORKSPACE_EVENT = "edubridge:workspace-change";
 const normalizeWorkspace = (value, fallback = "ERP") =>
   value === "LMS" || value === "ERP" ? value : fallback;
 
+export const isTransportWorkspaceRole = (role) =>
+  ["transport", "transport_admin", "transporter"].includes(String(role || "").toLowerCase());
+
 export function defaultWorkspaceForRole(role = "") {
   const normalized = String(role || "").toLowerCase();
   if (["teacher", "student", "academic_coordinator", "coordinator", "department_hod"].includes(normalized)) {

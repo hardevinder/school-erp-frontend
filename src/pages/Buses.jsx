@@ -6,6 +6,7 @@ import Swal from "sweetalert2";
 import "./Transportation.css";
 import "./BusesMobile.css";
 import BusRouteMapModal from "./BusRouteMapModal";
+import VehicleDocumentsModal from "./VehicleDocumentsModal";
 
 /* ---------------- role helpers ---------------- */
 const getRoleFlags = () => {
@@ -88,6 +89,7 @@ const Buses = () => {
   const [loading, setLoading] = useState({ buses: false, staff: false });
   const [error, setError] = useState("");
   const [routeMapBus, setRouteMapBus] = useState(null);
+  const [documentsBus, setDocumentsBus] = useState(null);
 
   const fetchBuses = async () => {
     setLoading((s) => ({ ...s, buses: true }));
@@ -572,6 +574,7 @@ const Buses = () => {
                     >
                       <i className="bi bi-map me-1" />Route Map
                     </button>
+                    {canManage && <button type="button" className="btn btn-outline-primary btn-sm me-2" onClick={() => setDocumentsBus(bus)}>Documents</button>}
                     <button
                       className="btn btn-primary btn-sm me-2"
                       onClick={() => handleEdit(bus)}
@@ -632,6 +635,7 @@ const Buses = () => {
                 <div><span className="bus-mobile-label">Bus ID</span><strong>#{bus.id}</strong></div>
               </div>
               <div className="bus-mobile-actions">
+                {canManage && <button type="button" className="btn btn-outline-primary" onClick={() => setDocumentsBus(bus)}>Documents</button>}
                 <button type="button" className="btn btn-success" onClick={() => setRouteMapBus(bus)}>
                   <i className="bi bi-map me-2" aria-hidden="true" />Route Map
                 </button>
@@ -652,6 +656,7 @@ const Buses = () => {
       </div>
 
       {/* Bootstrap Icons */}
+      {documentsBus && <VehicleDocumentsModal key={documentsBus.id} bus={documentsBus} onClose={() => setDocumentsBus(null)} />}
       {routeMapBus && (
         <BusRouteMapModal bus={routeMapBus} onClose={() => setRouteMapBus(null)} />
       )}
