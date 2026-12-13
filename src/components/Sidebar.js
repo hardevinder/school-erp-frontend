@@ -999,6 +999,7 @@ export default function Sidebar({ headerHeight = 56 }) {
             path: "/student-due",
             roles: ["accounts", "account"],
           },
+          { key: "fee-insights", label: "Fee Insights", icon: "bi-graph-up", path: "/reports/fee-insights", roles: ["accounts", "admin", "superadmin"] },
           {
             key: "student-total-due",
             label: "Student Wise Pending Dues",
@@ -1140,6 +1141,7 @@ export default function Sidebar({ headerHeight = 56 }) {
           { key: "cancelledTransactions", label: "Cancelled Transactions", icon: "bi-trash3", path: "/cancelled-transactions" },
           { key: "studentDue", label: "Fee Due Report", icon: "bi-file-earmark-text", path: "/student-due" },
           { key: "opening-balances", label: "Opening Balances", icon: "bi-clipboard-data", path: "/opening-balances", roles: ["admin", "superadmin"] },
+          { key: "fee-insights", label: "Fee Insights", icon: "bi-graph-up", path: "/reports/fee-insights", roles: ["accounts", "admin", "superadmin"] },
           { key: "student-total-due", label: "Student Wise Pending Dues", icon: "bi-cash-stack", path: "/reports/student-total-due", roles: ["accounts", "admin", "superadmin"] },
         ],
       });

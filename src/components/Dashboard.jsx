@@ -1,3 +1,4 @@
+import FeeInsightsBanner from "./FeeInsightsBanner";
 import { DEFAULT_PORTAL_THEME } from "../theme/portalThemeRuntime";
 // File: src/components/Dashboard.jsx
 // Improved organized dashboard: grouped actions + classId enrollment ordering
@@ -1391,6 +1392,8 @@ const Dashboard = () => {
             </button>
           </div>
         </div>
+
+        <FeeInsightsBanner />
 
         {error ? (
           <div

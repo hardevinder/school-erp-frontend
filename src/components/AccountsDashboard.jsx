@@ -1,8 +1,10 @@
+import FeeInsightsBanner from "./FeeInsightsBanner";
 // File: src/components/AccountsDashboard.jsx
 import React from "react";
 import { Link } from "react-router-dom";
 
 const primaryTiles = [
+  { label: "Fee Insights", sub: "Overdue, current and advance fees", icon: "bi-graph-up", href: "/reports/fee-insights", gradient: "linear-gradient(135deg, #2563eb, #7c3aed)", tag: "NEW" },
   {
     label: "Collect Fee",
     sub: "Create receipts",
@@ -264,6 +266,8 @@ export default function AccountsDashboard() {
             </div>
           </div>
         </div>
+
+        <FeeInsightsBanner />
 
         {/* Sections */}
         <TileSection

@@ -1,0 +1,73 @@
+.eb-fi-compact {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  min-height: 54px;
+  border: 1px solid #a7d7c5;
+  border-radius: 10px;
+  background: linear-gradient(110deg, #e8f5ef, #f5faf7);
+  color: #065f46 !important;
+  text-decoration: none !important;
+  transition: background .18s ease, border-color .18s ease;
+  box-sizing: border-box;
+}
+
+.eb-fi-compact:hover {
+  background: #dcf2e7;
+  border-color: #059669;
+}
+
+.eb-fi-compact-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  background: #065f46;
+  color: #fff;
+  font-size: 16px;
+}
+
+.eb-fi-compact-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.eb-fi-compact-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #064e3b;
+}
+
+.eb-fi-compact-badge {
+  padding: 2px 6px;
+  border-radius: 10px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 8px;
+  font-weight: 800;
+}
+
+.eb-fi-compact-subtitle {
+  margin-top: 3px;
+  font-size: 11px;
+  color: #52766a;
+}
+
+.eb-fi-compact-arrow {
+  flex-shrink: 0;
+  font-size: 14px;
+}
+
+.eb-fi-compact:focus-visible {
+  outline: 2px solid #059669;
+  outline-offset: 3px;
+}

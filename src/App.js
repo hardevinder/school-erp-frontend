@@ -227,6 +227,7 @@ import FeeCertificates from "./pages/FeeCertificates";
 import useActiveStudent from "./hooks/useActiveStudent";
 
 import StudentTotalDueReport from "./pages/StudentTotalDueReport";
+import FeeInsights from "./pages/FeeInsights";
 import CollectionOutlookReport from "./pages/CollectionOutlookReport";
 import DirectPayPage from "./pages/DirectPayPage";
 import PaymentSuccessPage from "./pages/PaymentSuccessPage";
@@ -1119,6 +1120,15 @@ function App() {
           
           <Route path="/opening-balances" element={<OpeningBalances />} />
           <Route path="/reports/day-wise" element={<DayWiseReport />} />
+          <Route
+            path="/reports/fee-insights"
+            element={
+              <RequireRole roles={["accounts", "admin", "superadmin"]}>
+                <FeeInsights />
+              </RequireRole>
+            }
+          />
+
           <Route path="/reports/student/:admissionNumber" element={<StudentFeeReport />} />
           <Route path="/reports/day-wise-category" element={<DayWiseCategoryReports />} />
           <Route path="/reports/school-fee-summary" element={<SchoolFeeSummary />} />
