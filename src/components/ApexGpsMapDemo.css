@@ -1,0 +1,5 @@
+.apex-demo-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1rem; }
+.apex-demo-map { position: relative; min-height: 320px; border: 1px solid #cbd5e1; border-radius: 12px; background: repeating-linear-gradient(0deg, transparent 0 55px, #fff 55px 65px), repeating-linear-gradient(90deg, #e1e9e4 0 75px, #fff 75px 85px); }
+.apex-demo-marker { position: absolute; transform: translate(-50%, -50%); border: 2px solid white; border-radius: 20px; padding: 6px 10px; background: #475569; color: white; font-weight: 600; }
+.apex-demo-marker[aria-pressed="true"] { background: #174e83; outline: 2px solid #174e83; }
+@media (max-width: 700px) { .apex-demo-grid { grid-template-columns: 1fr; } }

@@ -19,11 +19,24 @@ import {
   Alert,
 } from "react-bootstrap";
 import ReceiptModal from "./ReceiptModal";
+import TransactionRemarks from "./TransactionRemarks";
+import TransactionOverview from "./TransactionOverview";
+import "./TransactionsOverview.css";
+import "./TransactionRemarks.css";
 import "bootstrap/dist/css/bootstrap.min.css";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 
 /* ---------------- Helpers ---------------- */
+const formatRecordedTime = (timestamp) => {
+  if (!timestamp) return "—";
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleTimeString("en-IN", {
+    timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: true,
+  });
+};
+
 const asArray = (d) => {
   if (Array.isArray(d)) return d;
   if (d == null) return [];
@@ -900,6 +913,8 @@ const Transactions = () => {
   const [showChequePopup, setShowChequePopup] = useState(false);
   const [remarks, setRemarks] = useState("");
   const [transactionDate, setTransactionDate] = useState(getTodayDateInput());
+  const [summaryUpdatedAt, setSummaryUpdatedAt] = useState(null);
+  const [summaryError, setSummaryError] = useState("");
   const [daySummary, setDaySummary] = useState({ data: [], grandTotal: 0 });
   const [searchAdmissionNumber, setSearchAdmissionNumber] = useState("");
   const [selectedAdmissionStudent, setSelectedAdmissionStudent] = useState(null);
@@ -1389,7 +1404,7 @@ const Transactions = () => {
       <Card
         className="mb-3 shadow-sm border-0"
         style={{
-          background: "linear-gradient(135deg, #eef7ff 0%, #dff1ff 100%)",
+          background: "linear-gradient(135deg, var(--edb-surface) 0%, var(--edb-primary-soft) 100%)",
           borderLeft: "6px solid #0d6efd",
         }}
       >
@@ -1404,8 +1419,8 @@ const Transactions = () => {
                 <div
                   className="h-100"
                   style={{
-                    background: "#fff",
-                    border: "1px solid #cfe2ff",
+                    background: "var(--edb-surface)",
+                    border: "1px solid var(--edb-border)",
                     borderRadius: "10px",
                     padding: "0.65rem 0.8rem",
                   }}
@@ -1413,7 +1428,7 @@ const Transactions = () => {
                   <div
                     style={{
                       fontSize: "0.78rem",
-                      color: "#6c757d",
+                      color: "var(--edb-muted-text)",
                       fontWeight: 600,
                       textTransform: "uppercase",
                       marginBottom: "2px",
@@ -1425,7 +1440,7 @@ const Transactions = () => {
                     style={{
                       fontSize: "0.95rem",
                       fontWeight: 700,
-                      color: "#0b3d91",
+                      color: "var(--edb-primary-text)",
                     }}
                   >
                     {String(value)}
@@ -1829,9 +1844,10 @@ const Transactions = () => {
 
     const routeFee = Number(row._routeFee || 0);
     const prevRec = Number(row._receivedVanFee || 0);
+    const previousConcession = Number(row._vanFeeConcession || 0);
     const cons = Number(row.Van_Fee_Concession || 0);
     const fine = Number(row.Van_Fine_Amount || 0);
-    const baseWithoutFine = Math.max(0, routeFee - prevRec - cons);
+    const baseWithoutFine = Math.max(0, routeFee - prevRec - previousConcession - cons);
 
     row.VanFee = Math.max(0, Number(row.VanFee || 0));
     row.Van_Fee_Remaining = Math.max(0, baseWithoutFine - (row.VanFee || 0));
@@ -1998,8 +2014,11 @@ const Transactions = () => {
           : "/transactions/summary/day-summary"
       );
       setDaySummary(response.data || { data: [], grandTotal: 0 });
+      setSummaryUpdatedAt(new Date());
+      setSummaryError("");
     } catch (error) {
       console.error("Error fetching day summary:", error);
+      setSummaryError("Could not refresh collection summary. Please retry.");
     }
   };
 
@@ -2634,7 +2653,8 @@ const Transactions = () => {
         const vanFields = canEditVanForHead
           ? {
               VanFee: 0,
-              Van_Fee_Concession: effectiveVanConcession,
+              // New collection input; earlier concessions stay in the balance metadata.
+              Van_Fee_Concession: 0,
               _vanFeeConcession: effectiveVanConcession,
               _routeFee: effectiveRouteFee,
               _receivedVanFee: effectiveReceivedVan,
@@ -2708,7 +2728,7 @@ const Transactions = () => {
               feeDetailCost,
               selectedRouteFee
             );
-            const inferredConcession = Number(baseRow.Van_Fee_Concession || 0) || 0;
+            const inferredConcession = Number(baseRow._vanFeeConcession || 0) || 0;
             const remaining = Math.max(0, Number(fallbackCost || 0) - inferredConcession);
             const vanFine = baseRow.Van_Fine_Amount || 0;
 
@@ -3494,135 +3514,12 @@ const Transactions = () => {
     });
   }, [daySummary?.paymentSummary, transactionModes]);
 
-  const cashCollection = useMemo(() => {
-    return paymentModeCollections
-      .filter((p) => String(p?.PaymentMode || "").trim().toLowerCase() === "cash")
-      .reduce((acc, p) => acc + Number(p?.TotalAmountCollected || 0), 0);
-  }, [paymentModeCollections]);
-
-  const totalVanConcessionDay = useMemo(
-    () => transactions.reduce((sum, t) => sum + (t.Van_Fee_Concession || 0), 0),
-    [transactions]
-  );
-
   return (
-    <div className="container-fluid mt-4">
-      <h2 className="mb-3 text-center">Transactions Management</h2>
+    <div className="container-fluid mt-4 transactions-workspace">
+      <header className="txn-page-header"><div><span className="txn-eyebrow"><i className="bi bi-receipt-cutoff" /> FEE COLLECTION</span><h1>Transactions Management</h1><p>Track collections, manage payments and access student receipts.</p></div><div className="txn-date"><i className="bi bi-calendar3" /> {formatDisplayDate(new Date())}</div></header>
+      <TransactionOverview summary={daySummary} paymentModes={paymentModeCollections} transportLabel={transportLabel} error={summaryError} updatedAt={summaryUpdatedAt} />
 
-      <div className="d-flex justify-content-between align-items-center mb-3">
-        <h4 className="fw-bold text-primary">Transaction Summary for Today</h4>
-        <span className="text-muted fs-6">{formatDisplayDate(new Date())}</span>
-      </div>
-
-      {daySummary && daySummary.data ? (
-        <Row className="mb-4 g-3">
-          <Col md={3}>
-            <Card className="shadow-sm border-0 h-100">
-              <Card.Body className="text-center">
-                <div className="small text-uppercase text-muted mb-1">Total Collection</div>
-                <div className="fs-3 fw-bold">{formatINR(daySummary.grandTotal || 0)}</div>
-                <Badge bg="success" className="mt-2">
-                  Cash: {formatINR(cashCollection)}
-                </Badge>
-              </Card.Body>
-            </Card>
-          </Col>
-
-          <Col md={2}>
-            <Card className="shadow-sm border-0 h-100">
-              <Card.Body className="text-center">
-                <div className="small text-uppercase text-muted mb-1">Fee Received</div>
-                <div className="fs-4 fw-bold">
-                  {formatINR(
-                    (daySummary.data || []).reduce(
-                      (acc, it) => acc + parseFloat(it.TotalFeeReceived || 0),
-                      0
-                    )
-                  )}
-                </div>
-              </Card.Body>
-            </Card>
-          </Col>
-
-          <Col md={2}>
-            <Card className="shadow-sm border-0 h-100">
-              <Card.Body className="text-center">
-                <div className="small text-uppercase text-muted mb-1">{transportLabel}</div>
-                <div className="fs-4 fw-bold">
-                  {formatINR(
-                    (daySummary.data || []).reduce(
-                      (acc, it) => acc + parseFloat(it.TotalVanFee || 0),
-                      0
-                    )
-                  )}
-                </div>
-              </Card.Body>
-            </Card>
-          </Col>
-
-          <Col md={2}>
-            <Card className="shadow-sm border-0 h-100">
-              <Card.Body className="text-center">
-                <div className="small text-uppercase text-muted mb-1">Concession</div>
-                <div className="fs-4 fw-bold">
-                  {formatINR(
-                    (daySummary.data || []).reduce(
-                      (acc, it) => acc + parseFloat(it.TotalConcession || 0),
-                      0
-                    )
-                  )}
-                </div>
-              </Card.Body>
-            </Card>
-          </Col>
-
-          <Col md={2}>
-            <Card className="shadow-sm border-0 h-100">
-              <Card.Body className="text-center">
-                <div className="small text-uppercase text-muted mb-1">{transportLabel} Cons.</div>
-                <div className="fs-4 fw-bold">{formatINR(totalVanConcessionDay)}</div>
-              </Card.Body>
-            </Card>
-          </Col>
-
-          <Col md={1}>
-            <Card className="shadow-sm border-0 h-100">
-              <Card.Body className="text-center">
-                <div className="small text-uppercase text-muted mb-1">Fine</div>
-                <div className="fs-4 fw-bold">
-                  {formatINR(
-                    (daySummary.data || []).reduce(
-                      (acc, it) => acc + parseFloat(it.TotalFine || 0),
-                      0
-                    )
-                  )}
-                </div>
-              </Card.Body>
-            </Card>
-          </Col>
-        </Row>
-      ) : (
-        <p className="text-center text-muted">Loading transaction summary...</p>
-      )}
-
-      <Row className="mb-4 g-3">
-        {paymentModeCollections.map((p) => (
-          <Col md={3} key={p.key}>
-            <Card className="shadow-sm border-0 h-100">
-              <Card.Body className="text-center">
-                <div className="small text-uppercase text-muted mb-1">
-                  {`${p.PaymentMode} Collection`}
-                </div>
-                <div className="fs-4 fw-bold">
-                  {formatINR(Number(p.TotalAmountCollected || 0))}
-                </div>
-              </Card.Body>
-            </Card>
-          </Col>
-        ))}
-      </Row>
-
-      <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+      <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2 txn-toolbar">
         <div className="d-flex align-items-center gap-2">
           <Form.Group className="mb-0" style={{ minWidth: 280 }}>
             <Form.Label className="mb-0" style={{ fontSize: 12 }}>
@@ -3642,8 +3539,8 @@ const Transactions = () => {
               ))}
             </Form.Select>
           </Form.Group>
-          <div className="form-text ms-2" style={{ fontSize: 12, color: "#6c757d" }}>
-            Pick session once — applies to collections.
+          <div className="form-text ms-2" style={{ fontSize: 12, color: "var(--edb-muted-text)" }}>
+            Session applies to the summary, transactions and fee collection.
           </div>
         </div>
 
@@ -3675,8 +3572,10 @@ const Transactions = () => {
         </div>
       </div>
 
-      <div className="table-responsive">
+      <div className="txn-section-heading"><div><h2>Today’s transactions</h2><p>Transaction date is shown below; the time is when the entry was recorded (IST).</p></div><span>{transactions.filter(t => t.status !== "cancelled").length} entries</span></div>
+      <div className="table-responsive txn-ledger">
         <table className="table table-striped table-sm align-middle">
+          <caption className="visually-hidden">Today's recorded transactions for the selected academic session</caption>
           <thead className="table-light">
             <tr>
               <th>#</th>
@@ -3684,7 +3583,7 @@ const Transactions = () => {
               <th>Slip ID</th>
               <th>Adm. No.</th>
               <th>Class</th>
-              <th>Date</th>
+              <th>Date / Time <small className="text-muted">(IST)</small></th>
               <th>Head</th>
               <th>Concession</th>
               <th>Fee Received</th>
@@ -3718,7 +3617,12 @@ const Transactions = () => {
                       <td>{t.Slip_ID}</td>
                       <td>{t.AdmissionNumber}</td>
                       <td>{t.Class?.class_name || "—"}</td>
-                      <td>{formatTransactionDateOnly(t.DateOfTransaction)}</td>
+                      <td className="text-nowrap">
+                        <div>{formatTransactionDateOnly(t.DateOfTransaction)}</div>
+                        <small className="text-muted" title="Time this transaction was recorded (IST)">
+                          {formatRecordedTime(t.createdAt)}
+                        </small>
+                      </td>
                       <td>{t.FeeHeading?.fee_heading || "—"}</td>
                       <td>{formatINR(t.Concession)}</td>
                       <td>{formatINR(t.Fee_Recieved)}</td>
@@ -3731,7 +3635,7 @@ const Transactions = () => {
                       <td>
                         <Badge bg="success">Active</Badge>
                       </td>
-                      <td>{t.Remarks || "—"}</td>
+                      <td><TransactionRemarks remarks={t.Remarks} /></td>
 
                       <td className="text-nowrap">
                         <Button
@@ -3902,32 +3806,32 @@ const Transactions = () => {
               max-height: calc(100dvh - 0.7rem);
             }
             .collection-modal .modal-header {
-              background: linear-gradient(135deg, #0d6efd 0%, #0b5ed7 100%);
-              color: #fff;
+              background: linear-gradient(135deg, var(--edb-primary) 0%, var(--edb-primary) 100%);
+              color: var(--edb-on-primary);
               border-bottom: 0;
             }
             .collection-modal .modal-header .btn-close {
               filter: invert(1);
             }
             .modal-dialog.collection-modal .modal-body {
-              background: #f8fbff;
+              background: var(--edb-surface);
               padding: 0.65rem;
               overflow-y: auto;
             }
             .collection-panel {
-              background: #fff;
-              border: 1px solid #e9ecef;
+              background: var(--edb-surface);
+              border: 1px solid var(--edb-border);
               border-radius: 16px;
-              box-shadow: 0 10px 24px rgba(15, 23, 42, 0.06);
+              box-shadow: 0 10px 24px color-mix(in srgb, var(--edb-primary-dark) 6%, transparent);
             }
             .collection-table-wrap {
               width: 100%;
               overflow: auto;
               max-height: calc(100dvh - 330px);
               min-height: 260px;
-              border: 1px solid #dee2e6;
+              border: 1px solid var(--edb-border);
               border-radius: 12px;
-              background: #fff;
+              background: var(--edb-surface);
             }
             .collection-table-wrap table {
               min-width: 1180px;
@@ -3935,7 +3839,7 @@ const Transactions = () => {
             .edit-grid .form-label,
             .collection-details-grid .form-label {
               font-weight: 600;
-              color: #495057;
+              color: var(--edb-text);
               margin-bottom: 0.2rem;
               font-size: 0.82rem;
             }
@@ -3954,8 +3858,8 @@ const Transactions = () => {
               gap: 0.35rem;
               padding: 0.35rem 0.65rem;
               border-radius: 999px;
-              background: #f1f5f9;
-              color: #334155;
+              background: var(--edb-surface);
+              color: var(--edb-text);
               font-size: 0.8rem;
               font-weight: 600;
             }
@@ -3967,17 +3871,17 @@ const Transactions = () => {
               line-height: 1.35;
             }
             .selected-student-strip {
-              background: #ffffff;
-              border: 1px solid #dbe7ff;
+              background: var(--edb-surface);
+              border: 1px solid var(--edb-border);
               border-radius: 14px;
-              box-shadow: 0 8px 18px rgba(13, 110, 253, 0.08);
+              box-shadow: 0 8px 18px color-mix(in srgb, var(--edb-primary-dark) 8%, transparent);
               padding: 0.55rem 0.8rem;
               margin-bottom: 0.5rem;
             }
             .selected-student-name {
               font-size: 0.95rem;
               font-weight: 700;
-              color: #0b3d91;
+              color: var(--edb-input-text);
               line-height: 1.2;
             }
             .selected-student-meta {
@@ -3985,7 +3889,7 @@ const Transactions = () => {
               flex-wrap: wrap;
               gap: 0.35rem 0.75rem;
               font-size: 0.82rem;
-              color: #495057;
+              color: var(--edb-input-text);
               line-height: 1.35;
               margin-top: 0.15rem;
             }
@@ -4199,15 +4103,15 @@ const Transactions = () => {
                               .sb-menu {
                                 position: absolute; top: 100%; left: 0; right: 0;
                                 max-height: 280px; overflow: auto; z-index: 1056;
-                                background: #fff; border: 1px solid rgba(0,0,0,.125);
+                                background: var(--edb-surface); border: 1px solid color-mix(in srgb, var(--edb-border) 12.5%, transparent);
                                 border-radius: .375rem; margin-top: 4px;
-                                box-shadow: 0 4px 16px rgba(0,0,0,.12);
+                                box-shadow: 0 4px 16px color-mix(in srgb, var(--edb-primary-dark) 12%, transparent);
                               }
                               .sb-item { padding: .5rem .75rem; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
-                              .sb-item:hover, .sb-item.active { background: #f6f7f9; }
+                              .sb-item:hover, .sb-item.active { background: var(--edb-surface); }
                               .primary-line { font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-                              .secondary-line { font-size: 12px; color: #6c757d; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-                              .pill { font-weight: 500; font-size: 12px; color: #495057; background: #eef1f5; border-radius: 999px; padding: 1px 8px; margin-left: 6px; }
+                              .secondary-line { font-size: 12px; color: var(--edb-muted-text); line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+                              .pill { font-weight: 500; font-size: 12px; color: var(--edb-text); background: var(--edb-dashboard-bg); border-radius: 999px; padding: 1px 8px; margin-left: 6px; }
                             `}</style>
 
                             <Form.Group className="mb-3">
@@ -5117,7 +5021,7 @@ const Transactions = () => {
                                             </span>
                                           </div>
                                           <div>
-                                            <strong>Concession:</strong>
+                                            <strong>Previously Given Concession:</strong>
                                             <span className="ms-1">
                                               {formatINR(feeDetail._vanFeeConcession || 0)}
                                             </span>
@@ -5249,7 +5153,6 @@ const Transactions = () => {
                                     const row = { ...updated[index] };
                                     const cons = parseNumberInput(e.target.value);
                                     row.Van_Fee_Concession = cons;
-                                    row._vanFeeConcession = cons;
 
                                     syncVanRemaining(row);
 
@@ -5689,8 +5592,8 @@ const Transactions = () => {
         <Modal.Footer
           className="py-3 px-3"
           style={{
-            background: "#fff",
-            borderTop: "1px solid #e9ecef",
+            background: "var(--edb-surface)",
+            borderTop: "1px solid var(--edb-border)",
           }}
         >
           {editingTransaction ? (
@@ -5719,9 +5622,9 @@ const Transactions = () => {
               <div
                 className="d-flex flex-wrap align-items-center gap-2 px-2 py-2"
                 style={{
-                  background: "#f8f9fa",
+                  background: "var(--edb-surface)",
                   borderRadius: "12px",
-                  border: "1px solid #dee2e6",
+                  border: "1px solid var(--edb-border)",
                   minWidth: 0,
                   flex: "1 1 420px",
                 }}

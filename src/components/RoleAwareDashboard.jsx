@@ -2,7 +2,7 @@
 import React from "react";
 import { Navigate } from "react-router-dom";
 import { useRoles } from "../hooks/useRoles";
-import { defaultWorkspaceForRole, useWorkspace } from "../hooks/useWorkspace";
+import { defaultWorkspaceForRole, isTransportWorkspaceRole, useWorkspace } from "../hooks/useWorkspace";
 
 import Dashboard from "./Dashboard";
 import FrontOfficeDashboard from "./FrontOfficeDashboard";
@@ -23,6 +23,8 @@ export default function RoleAwareDashboard() {
   const { activeRole } = useRoles();
   const role = (activeRole || "").toLowerCase();
   const { workspace, setWorkspace } = useWorkspace(defaultWorkspaceForRole(role));
+
+  if (isTransportWorkspaceRole(role)) return <TransportDashboard />;
 
   if (workspace === "LMS") {
     return (

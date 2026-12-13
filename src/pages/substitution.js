@@ -143,6 +143,24 @@ const getInitialSelectedDate = () => {
   return stored;
 };
 
+// A period can contain more than one class. Store each class/section separately.
+const cellKeyFor = (day, periodId, classId, sectionId) =>
+  `${day}_${Number(periodId)}_${Number(classId)}_${Number(sectionId)}`;
+
+const targetForRecord = (rec, teacherId, date, periodId) => {
+  if (!rec) return null;
+  const slot = ['', '_2', '_3', '_4', '_5'].find(key => Number(rec[`teacherId${key}`]) === Number(teacherId));
+  if (slot === undefined) return null;
+  return { date, periodId, classId: rec.classId ?? rec.Class?.id,
+    sectionId: rec.sectionId ?? rec.Section?.id,
+    subjectId: rec[`subjectId${slot}`], original_teacherId: teacherId, published: true };
+};
+
+const targetsFor = (records, teacherId, date, periodId) =>
+  (records || []).map(rec => targetForRecord(rec, teacherId, date, periodId)).filter(Boolean);
+
+const POLICY_LABELS = { maxDailyPeriods: 'Maximum periods per day', maxDailySubstitutions: 'Maximum cover periods per day', maxConsecutivePeriods: 'Maximum consecutive periods', minFreePeriods: 'Minimum free periods', fairnessDays: 'Fairness lookback (days)' };
+
 const TeacherTimetableView = () => {
   // Teachers stored as { userId, employeeId?, name }
   const [teachers, setTeachers] = useState([]);
@@ -153,12 +171,12 @@ const TeacherTimetableView = () => {
 
   const [periods, setPeriods] = useState([]); // [{id, name}]
   const [timetable, setTimetable] = useState([]); // records
-  const [globalTimetable, setGlobalTimetable] = useState([]); // optional
   const [holidays, setHolidays] = useState([]); // [{date, description}]
   const [isLoading, setIsLoading] = useState(false);
 
   const [selectedDay, setSelectedDay] = useState(null); // canonical day
   const [selectedPeriod, setSelectedPeriod] = useState(null); // number
+  const [selectedClassKey, setSelectedClassKey] = useState(null);
 
   // Teacher may be present but temporarily unavailable for selected periods.
   const [arrangementReason, setArrangementReason] = useState('ABSENT');
@@ -170,6 +188,18 @@ const TeacherTimetableView = () => {
   const [arrangementSaving, setArrangementSaving] = useState(false);
 
   const [availableTeachersWithWorkload, setAvailableTeachersWithWorkload] = useState([]);
+  const [recommendationError, setRecommendationError] = useState('');
+  const [recommendationsLoading, setRecommendationsLoading] = useState(false);
+  const [excludedTeachers, setExcludedTeachers] = useState([]);
+  const [policy, setPolicy] = useState(null);
+  const [policyVersion, setPolicyVersion] = useState(0);
+  const [working, setWorking] = useState(false);
+  const [substitutionsLoading, setSubstitutionsLoading] = useState(false);
+  const [assignmentLoadError, setAssignmentLoadError] = useState('');
+  const [assignmentLoadVersion, setAssignmentLoadVersion] = useState(0);
+  const [unresolved, setUnresolved] = useState([]);
+  const [history, setHistory] = useState(null);
+
 
   // substitutions = current UI state per cell; originalSubs = snapshot from backend for selected date
   const [substitutions, setSubstitutions] = useState({});
@@ -196,6 +226,7 @@ const TeacherTimetableView = () => {
   const authHeaders = useMemo(
     () => ({
       'Content-Type': 'application/json',
+      ...(localStorage.getItem('edubridgeActiveBranchId') ? { 'X-Branch-Id': localStorage.getItem('edubridgeActiveBranchId') } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     }),
     [token]
@@ -323,29 +354,13 @@ const TeacherTimetableView = () => {
     setOriginalSubs({});
     setSelectedDay(null);
     setSelectedPeriod(null);
+    setSelectedClassKey(null);
     setActiveArrangement(null);
     setArrangementReason('ABSENT');
     setArrangementNote('');
     setArrangementScope('FULL_DAY');
     setAffectedPeriodIds([]);
   }, [selectedTeacher]);
-
-  // Optional: global timetable (kept for future use, not shown in UI)
-  useEffect(() => {
-    (async () => {
-      try {
-        const res = await fetch(`${API_URL}/period-class-teacher-subject`, {
-          headers: authHeaders,
-        });
-        if (!res.ok) throw new Error(`GET /period-class-teacher-subject ${res.status}`);
-        const data = await res.json();
-        setGlobalTimetable(Array.isArray(data) ? data : data?.items || []);
-      } catch (e) {
-        console.error('Error fetching global timetable:', e);
-        setGlobalTimetable([]);
-      }
-    })();
-  }, [authHeaders]);
 
   // Build grid: canonicalDay -> periodId -> records[]
   const grid = useMemo(() => {
@@ -498,6 +513,8 @@ const TeacherTimetableView = () => {
   // Load substitutions for selected date
   useEffect(() => {
     if (!selectedDate || !selectedTeacher?.userId) return;
+    let cancelled = false;
+    setSubstitutionsLoading(true); setAssignmentLoadError(''); setSubstitutions({}); setOriginalSubs({}); setUnresolved([]);
     (async () => {
       try {
         const res = await fetch(
@@ -518,121 +535,61 @@ const TeacherTimetableView = () => {
           if (otid === selectedTeacher.userId) {
             const dayKey = normalizeDay(sub?.day);
             const pid = toNum(sub?.periodId);
-            if (dayKey && pid != null) subsMap[`${dayKey}_${pid}`] = sub;
+            if (dayKey && pid != null) subsMap[cellKeyFor(dayKey, pid, sub.classId, sub.sectionId)] = sub;
           }
         });
+        if (cancelled) return;
         setSubstitutions(subsMap);
         setOriginalSubs(subsMap);
       } catch (e) {
         console.error('Error fetching substitutions by date:', e);
+        if (cancelled) return;
+        setAssignmentLoadError('Could not load existing assignments. Retry before editing.');
         setSubstitutions({});
         setOriginalSubs({});
-      }
+      } finally { if (!cancelled) setSubstitutionsLoading(false); }
     })();
-  }, [selectedDate, selectedTeacher, authHeaders]);
+    return () => { cancelled = true; };
+  }, [selectedDate, selectedTeacher, authHeaders, assignmentLoadVersion]);
 
-  // Available teachers + workload (using USER IDs)
+  const pendingDeleteIds = useMemo(() => Object.keys(originalSubs).filter(key => !substitutions[key]).map(key => originalSubs[key].id), [originalSubs, substitutions]);
+
+  const draftAssignments = useMemo(() => Object.entries(substitutions).map(([key, teacher]) => {
+    const [day, pid, classId, sectionId] = key.split('_');
+    const target = targetsFor(grid[day]?.[Number(pid)], selectedTeacher?.userId, selectedDate, Number(pid))
+      .find(t => Number(t.classId) === Number(classId) && Number(t.sectionId) === Number(sectionId));
+    return target && day === weekdayOfSelectedDate ? { ...target, teacherId: getSubTeacherId(teacher) } : null;
+  }).filter(Boolean), [substitutions, grid, selectedTeacher, selectedDate, weekdayOfSelectedDate]);
+
   useEffect(() => {
-    if (!selectedDay || !selectedPeriod) {
-      setAvailableTeachersWithWorkload([]);
-      return;
-    }
+    let cancelled = false;
+    fetch(`${API_URL}/substitutions/policy`, { headers: authHeaders }).then(async r => {
+      if (!r.ok) throw new Error('Could not load substitution rules.');
+      const data = await r.json(); if (!cancelled) setPolicy(data);
+    }).catch(e => { if (!cancelled) setRecommendationError(e.message); });
+    return () => { cancelled = true; };
+  }, [authHeaders, policyVersion]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setAvailableTeachersWithWorkload([]); setExcludedTeachers([]); setRecommendationError('');
+    const target = targetsFor(grid[selectedDay]?.[selectedPeriod], selectedTeacher?.userId, selectedDate, selectedPeriod)
+      .find(t => cellKeyFor(selectedDay, selectedPeriod, t.classId, t.sectionId) === selectedClassKey);
+    if (!target || selectedDay !== weekdayOfSelectedDate || substitutionsLoading || assignmentLoadError) { setRecommendationsLoading(false); return; }
+    setRecommendationsLoading(true);
     (async () => {
       try {
-        const url = `${API_URL}/period-class-teacher-subject/teacher-availability-by-date?date=${encodeURIComponent(
-          selectedDate
-        )}&periodId=${encodeURIComponent(selectedPeriod)}`;
-        const res = await fetch(url, { headers: authHeaders });
-        if (!res.ok) {
-          setAvailableTeachersWithWorkload([]);
-          return;
-        }
-        const data = await res.json();
-        const available = (data?.availableTeachers || data || [])
-          .map((t) => ({
-            id: toNum(t?.user_id ?? t?.User?.id ?? t?.id),
-            name: t?.name ?? t?.User?.name ?? 'Unnamed',
-            photoUrl: t?.photo_url ?? null,
-            teaches: Array.isArray(t?.teaches) ? t.teaches : [],
-          }))
-          .filter((t) => t.id != null);
-
-        const withWL = await Promise.all(
-          available.map(async (t) => {
-            try {
-              const r = await fetch(
-                `${API_URL}/period-class-teacher-subject/teacher-workload/${t.id}`,
-                {
-                  headers: authHeaders,
-                }
-              );
-              if (!r.ok) return { ...t, weeklyWorkload: 0, dayWorkload: 0 };
-              const wl = await r.json();
-              const weeklyWorkload = wl?.weeklyWorkload ?? 0;
-              const dayWorkload =
-                wl?.dailyWorkload?.[prettyDay(selectedDay)] ??
-                wl?.dailyWorkload?.[selectedDay] ??
-                0;
-              return { ...t, weeklyWorkload, dayWorkload };
-            } catch {
-              return { ...t, weeklyWorkload: 0, dayWorkload: 0 };
-            }
-          })
-        );
-        const targetRecords = grid[selectedDay]?.[selectedPeriod] || [];
-        const targetClassIds = new Set(
-          targetRecords
-            .map((r) => toNum(r?.Class?.id ?? r?.classId ?? r?.class_id))
-            .filter((v) => v != null)
-        );
-        const targetSubjectIds = new Set(
-          targetRecords
-            .map((r) => toNum(r?.Subject?.id ?? r?.subjectId ?? r?.subject_id))
-            .filter((v) => v != null)
-        );
-
-        const scored = withWL.map((teacher) => {
-          const teaches = Array.isArray(teacher.teaches) ? teacher.teaches : [];
-          const sameSubject = teaches.some((x) => targetSubjectIds.has(toNum(x?.subjectId)));
-          const sameClass = teaches.some((x) => targetClassIds.has(toNum(x?.classId)));
-          const exactMatch = teaches.some(
-            (x) =>
-              targetSubjectIds.has(toNum(x?.subjectId)) &&
-              targetClassIds.has(toNum(x?.classId))
-          );
-
-          let smartScore = 35;
-          if (sameSubject) smartScore += 40;
-          if (sameClass) smartScore += 15;
-          if (exactMatch) smartScore += 10;
-          smartScore -= Math.min(20, Number(teacher.dayWorkload || 0) * 4);
-          smartScore -= Math.min(12, Math.round(Number(teacher.weeklyWorkload || 0) * 0.6));
-          smartScore = Math.max(1, Math.min(100, Math.round(smartScore)));
-
-          const reasons = [];
-          if (exactMatch) reasons.push('same class & subject');
-          else if (sameSubject) reasons.push('same subject');
-          else if (sameClass) reasons.push('knows this class');
-          if ((teacher.dayWorkload || 0) <= 2) reasons.push('light workload today');
-          if (!reasons.length) reasons.push('available with lower workload');
-
-          return { ...teacher, smartScore, smartReason: reasons.join(' • ') };
+        const response = await fetch(`${API_URL}/substitutions/recommendations`, {
+          method: 'POST', headers: authHeaders, body: JSON.stringify({ ...target, drafts: draftAssignments, deleteIds: pendingDeleteIds }),
         });
-
-        scored.sort(
-          (a, b) =>
-            b.smartScore - a.smartScore ||
-            a.dayWorkload - b.dayWorkload ||
-            a.weeklyWorkload - b.weeklyWorkload ||
-            String(a.name).localeCompare(String(b.name))
-        );
-        setAvailableTeachersWithWorkload(scored);
-      } catch (e) {
-        console.error('Error fetching available teachers:', e);
-        setAvailableTeachersWithWorkload([]);
-      }
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Recommendations unavailable. Workload is unknown; please retry.');
+        if (!cancelled) { setAvailableTeachersWithWorkload(data.candidates); setExcludedTeachers(data.excluded || []); }
+      } catch (e) { if (!cancelled) setRecommendationError(e.message); }
+      finally { if (!cancelled) setRecommendationsLoading(false); }
     })();
-  }, [selectedDay, selectedPeriod, selectedDate, authHeaders, grid]);
+    return () => { cancelled = true; };
+  }, [selectedDay, selectedPeriod, selectedClassKey, selectedDate, selectedTeacher, weekdayOfSelectedDate, authHeaders, grid, draftAssignments, policyVersion, substitutionsLoading, assignmentLoadError, pendingDeleteIds]);
 
   const filteredTeachers = useMemo(() => {
     const q = teacherSearch.trim().toLowerCase();
@@ -652,14 +609,12 @@ const TeacherTimetableView = () => {
 
   const recommendedTeacher = availableTeachersWithWorkload[0] || null;
 
-  const currentCellKey =
-    selectedDay && selectedPeriod != null
-      ? `${selectedDay}_${selectedPeriod}`
-      : null;
+  const currentCellKey = selectedClassKey;
 
   const currentCellSubstitution = currentCellKey
     ? substitutions[currentCellKey]
     : null;
+  const currentCellPendingRemoval = Boolean(currentCellKey && originalSubs[currentCellKey] && !currentCellSubstitution);
 
   const selectedCellRecords = useMemo(() => {
     if (!selectedDay || selectedPeriod == null) return [];
@@ -698,11 +653,13 @@ const TeacherTimetableView = () => {
   /* ===================== Handlers ===================== */
 
   const handleTeacherSubstitution = (teacher) => {
+    if (working || substitutionsLoading || assignmentLoadError) return;
     if (!selectedDay || !selectedPeriod) {
       Swal.fire('No cell selected', 'Please click on a scheduled class first.', 'warning');
       return;
     }
-    const key = `${selectedDay}_${selectedPeriod}`;
+    const key = currentCellKey;
+    if (!key) { Swal.fire('No class selected', 'Choose the class to cover.', 'warning'); return; }
     const teacherToStore = {
       ...teacher,
       teacherId: teacher.id, // USER id
@@ -720,264 +677,88 @@ const TeacherTimetableView = () => {
   };
 
   const removeSubstitution = async (cellKey) => {
-    const subInUI = substitutions[cellKey];
-
-    const confirm = await Swal.fire({
-      title: 'Remove substitution?',
-      text: 'This will clear the assigned substitute teacher for this cell.',
-      icon: 'question',
-      showCancelButton: true,
-      confirmButtonText: 'Yes, remove',
-      cancelButtonText: 'Cancel',
-      confirmButtonColor: '#dc3545',
-    });
-
-    if (!confirm.isConfirmed) return;
-
-    if (subInUI?.id) {
-      try {
-        const resp = await fetch(`${API_URL}/substitutions/${subInUI.id}`, {
-          method: 'DELETE',
-          headers: authHeaders,
-        });
-
-        if (!resp.ok && resp.status !== 404) {
-          console.error('Error deleting substitution:', resp.status);
-          Swal.fire('Error', 'Failed to delete substitution from backend.', 'error');
-          return;
-        }
-
-        if (resp.status === 404) {
-          Swal.fire(
-            'Info',
-            'This substitution was already removed from the server. Updating screen.',
-            'info'
-          );
-        }
-      } catch (e) {
-        console.error('Error deleting substitution:', e);
-        Swal.fire('Error', 'Failed to delete substitution from backend.', 'error');
-        return;
-      }
-    }
-
-    setSubstitutions((prev) => {
-      const copy = { ...prev };
-      delete copy[cellKey];
-      return copy;
-    });
-
-    setOriginalSubs((prev) => {
-      const copy = { ...prev };
-      delete copy[cellKey];
-      return copy;
-    });
-  };
-
-  const buildSubstitutionPayload = (dayKey, periodId, teacherSub) => {
-    const cellRecords = grid[dayKey]?.[periodId] || [];
-    if (!cellRecords.length) return { error: 'No class record found in this cell.' };
-
-    const originalTeacherId = toNum(
-      cellRecords[0]?.teacherId ?? cellRecords[0]?.Teacher?.id
-    );
-    const selectedTeacherId = toNum(teacherSub.teacherId ?? teacherSub.id);
-
-    let classId = null;
-    let sectionId = null;
-    let subjectId = null;
-    for (const rec of cellRecords) {
-      classId = classId ?? toNum(rec?.Class?.id ?? rec?.classId);
-      sectionId = sectionId ?? toNum(rec?.Section?.id ?? rec?.sectionId);
-      subjectId = subjectId ?? toNum(rec?.Subject?.id ?? rec?.subjectId);
-      if (classId && sectionId && subjectId) break;
-    }
-
-    if (!classId) return { error: 'Class record lacks a valid class ID.' };
-    if (!sectionId) return { error: 'Class record lacks a valid section ID.' };
-    if (!subjectId) return { error: 'Class record lacks a valid subject ID.' };
-    if (!selectedTeacherId) return { error: 'Selected substitute teacher is invalid.' };
-
-    return {
-      payload: {
-        date: selectedDate,
-        periodId,
-        classId,
-        sectionId,
-        teacherId: selectedTeacherId, // USER id
-        original_teacherId: originalTeacherId, // USER id
-        subjectId,
-        day: prettyDay(dayKey),
-        published: true,
-      },
-      selectedTeacherId,
-    };
-  };
-
-  const handleSubmitSubstitutions = async () => {
-    if (!selectedDay || !selectedPeriod) {
-      Swal.fire(
-        'No cell selected',
-        'Please click on a scheduled class to select day and period.',
-        'warning'
-      );
-      return;
-    }
-
-    const cellKey = `${selectedDay}_${selectedPeriod}`;
-    const teacherSub = substitutions[cellKey];
-    if (!teacherSub) {
-      Swal.fire(
-        'No substitution selected',
-        'Please select a teacher for substitution.',
-        'warning'
-      );
-      return;
-    }
-
-    const arrangement = await saveTeacherArrangement({ silent: true });
-    if (!arrangement) {
-      Swal.fire('Arrangement required', 'Please complete the reason and affected period selection first.', 'warning');
-      return;
-    }
-
-    const { payload, selectedTeacherId, error } = buildSubstitutionPayload(
-      selectedDay,
-      selectedPeriod,
-      teacherSub
-    );
-
-    if (error) {
-      Swal.fire('Missing Information', error, 'error');
-      return;
-    }
-
-    try {
-      const resp = await fetch(`${API_URL}/substitutions`, {
-        method: 'POST',
-        headers: authHeaders,
-        body: JSON.stringify(payload),
+    if (!cellKey || working || substitutionsLoading || assignmentLoadError || !substitutions[cellKey]) return;
+    const isSaved = Boolean(originalSubs[cellKey]?.id);
+    if (isSaved) {
+      const result = await Swal.fire({
+        title: 'Remove this substitution?',
+        text: 'This will mark the assignment for cancellation. Save the change to notify the assigned teacher.',
+        icon: 'warning', showCancelButton: true,
+        confirmButtonText: 'Remove assignment', cancelButtonText: 'Keep assignment',
+        confirmButtonColor: '#9e2633',
       });
-      if (!resp.ok) {
-        Swal.fire('Error', 'Failed to process substitution.', 'error');
-        return;
-      }
-      const returned = await resp.json();
-      returned.Teacher = {
-        id: selectedTeacherId,
-        name: teacherSub.teacherName || teacherSub.name,
-      };
-      setSubstitutions((prev) => ({ ...prev, [cellKey]: returned }));
-      setOriginalSubs((prev) => ({ ...prev, [cellKey]: returned }));
-      Swal.fire('Success', 'Substitution saved successfully!', 'success');
-    } catch (e) {
-      console.error('Error submitting substitution:', e);
-      Swal.fire('Error', 'Failed to submit substitution.', 'error');
+      if (!result.isConfirmed) return;
     }
+    // Only stage deletion here. The backend will cancel a saved assignment on Save.
+    setSubstitutions(prev => { const next = { ...prev }; delete next[cellKey]; return next; });
   };
 
-  const handleSubmitAllSubstitutions = async () => {
-    const parseCellKey = (key) => {
-      const [dayKey, pidStr] = key.split('_');
-      return { dayKey, periodId: toNum(pidStr) };
-    };
-
-    const upsertKeys = Object.keys(substitutions).filter(
-      (key) =>
-        String(getSubTeacherId(substitutions[key]) ?? '') !==
-        String(getSubTeacherId(originalSubs[key]) ?? '')
-    );
-
-    const deleteKeys = Object.keys(originalSubs).filter((k) => !(k in substitutions));
-
-    if (!upsertKeys.length && !deleteKeys.length) {
-      Swal.fire('Nothing to save', 'No pending substitution changes found.', 'info');
-      return;
+  const saveChanges = async (currentOnly = false) => {
+    if (working || substitutionsLoading || assignmentLoadError) return;
+    const keys = (currentOnly ? [currentCellKey] : Object.keys(substitutions)).filter(key =>
+      String(getSubTeacherId(substitutions[key]) ?? '') !== String(getSubTeacherId(originalSubs[key]) ?? ''));
+    // Save Current Cell must also support cancellation of an existing assignment.
+    const deleteKeys = (currentOnly ? [currentCellKey] : Object.keys(originalSubs))
+      .filter(key => key && originalSubs[key]?.id && !substitutions[key]);
+    const assignments = keys.filter(key => substitutions[key]).map(key => {
+      const [day, pid, classId, sectionId] = key.split('_');
+      const target = targetsFor(grid[day]?.[Number(pid)], selectedTeacher?.userId, selectedDate, Number(pid))
+        .find(t => Number(t.classId) === Number(classId) && Number(t.sectionId) === Number(sectionId));
+      return target ? { ...target, teacherId: getSubTeacherId(substitutions[key]) } : null;
+    }).filter(Boolean);
+    if (!assignments.length && !deleteKeys.length) return;
+    if (assignments.some(a => !isPeriodAffected(a.periodId))) {
+      Swal.fire('Affected periods', 'Include each assigned period in the affected period selection.', 'warning'); return;
     }
+    setWorking(true);
+    try {
+      if (assignments.length && !await saveTeacherArrangement({ silent: true })) throw new Error('Could not save the arrangement. Check affected periods and any cover already assigned to the original teacher.');
+      const response = await fetch(`${API_URL}/substitutions/batch`, { method: 'POST', headers: authHeaders,
+        body: JSON.stringify({ assignments, deleteIds: deleteKeys.map(key => originalSubs[key].id) }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not save substitutions.');
+      const saved = {};
+      (data.items || []).forEach(row => { saved[cellKeyFor(normalizeDay(row.day), row.periodId, row.classId, row.sectionId)] = { ...row, Teacher: { id: row.teacherId, name: teachers.find(t => Number(t.userId) === Number(row.teacherId))?.name || 'Teacher' } }; });
+      setSubstitutions(prev => ({ ...prev, ...saved }));
+      setOriginalSubs(prev => { const next = { ...prev, ...saved }; deleteKeys.forEach(key => delete next[key]); return next; });
+      setPolicyVersion(v => v + 1);
+      Swal.fire('Saved', 'All requested substitution changes were saved.', 'success');
+    } catch (e) { Swal.fire('Could not save', `${e.message} Your draft is still available for correction.`, 'error'); }
+    finally { setWorking(false); }
+  };
+  const handleSubmitSubstitutions = () => saveChanges(true);
+  const handleSubmitAllSubstitutions = () => saveChanges(false);
 
-    const arrangement = await saveTeacherArrangement({ silent: true });
-    if (!arrangement) {
-      Swal.fire('Arrangement required', 'Please complete the reason and affected period selection first.', 'warning');
-      return;
-    }
-
-    let successCount = 0;
-    let errorCount = 0;
-    const updatedSubs = { ...substitutions };
-
-    // Upserts
-    for (const key of upsertKeys) {
-      const teacherSub = substitutions[key];
-      const { dayKey, periodId } = parseCellKey(key);
-      if (!dayKey || !periodId) continue;
-
-      const { payload, selectedTeacherId, error } = buildSubstitutionPayload(
-        dayKey,
-        periodId,
-        teacherSub
-      );
-
-      if (error) {
-        errorCount += 1;
-        continue;
-      }
-
-      try {
-        const resp = await fetch(`${API_URL}/substitutions`, {
-          method: 'POST',
-          headers: authHeaders,
-          body: JSON.stringify(payload),
-        });
-        if (!resp.ok) {
-          errorCount += 1;
-        } else {
-          const returned = await resp.json();
-          returned.Teacher = {
-            id: selectedTeacherId,
-            name: teacherSub.teacherName || teacherSub.name,
-          };
-          updatedSubs[key] = returned;
-          successCount += 1;
-        }
-      } catch (e) {
-        console.error('Error submitting substitution:', e);
-        errorCount += 1;
-      }
-    }
-
-    // Deletions
-    for (const key of deleteKeys) {
-      const orig = originalSubs[key];
-      if (orig?.id) {
-        try {
-          const resp = await fetch(`${API_URL}/substitutions/${orig.id}`, {
-            method: 'DELETE',
-            headers: authHeaders,
-          });
-          if (!resp.ok && resp.status !== 404) {
-            errorCount += 1;
-          } else {
-            successCount += 1;
-          }
-        } catch (e) {
-          console.error('Error deleting substitution:', e);
-          errorCount += 1;
-        }
-      }
-    }
-
-    setSubstitutions(updatedSubs);
-    setOriginalSubs(updatedSubs);
-
-    if (errorCount) {
-      Swal.fire(
-        'Partially saved',
-        `${successCount} change(s) saved, ${errorCount} change(s) failed. Please check and try again.`,
-        'warning'
-      );
-    } else {
-      Swal.fire('Success', `${successCount} substitution change(s) saved successfully!`, 'success');
-    }
+  const suggestAll = async () => {
+    if (!selectedTeacher || substitutionsLoading || assignmentLoadError) return;
+    setWorking(true); setUnresolved([]);
+    try {
+      const periodIds = periods.filter(p => isPeriodAffected(p.id) && grid[weekdayOfSelectedDate]?.[p.id]?.length).map(p => p.id);
+      const response = await fetch(`${API_URL}/substitutions/suggest`, { method: 'POST', headers: authHeaders,
+        body: JSON.stringify({ date: selectedDate, original_teacherId: selectedTeacher.userId, periodIds, drafts: draftAssignments, deleteIds: pendingDeleteIds }) });
+      const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Could not suggest cover.');
+      const draft = {};
+      data.assignments.forEach(row => { draft[cellKeyFor(normalizeDay(row.day), row.periodId, row.classId, row.sectionId)] = row; });
+      setSubstitutions(prev => ({ ...prev, ...draft })); setUnresolved(data.unresolved || []);
+      Swal.fire('Draft ready', `${data.assignments.length} suggested assignments. ${data.unresolved.length} periods need attention. Review the timetable, then save.`, 'info');
+    } catch (e) { Swal.fire('Suggestions unavailable', e.message, 'error'); }
+    finally { setWorking(false); }
+  };
+  const savePolicy = async () => {
+    setWorking(true);
+    try {
+      const response = await fetch(`${API_URL}/substitutions/policy`, { method: 'PUT', headers: authHeaders, body: JSON.stringify(policy) });
+      const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Could not save rules.');
+      setPolicy(data); setPolicyVersion(v => v + 1); Swal.fire('Rules saved', 'Recommendations now use the updated limits.', 'success');
+    } catch (e) { Swal.fire('Could not save rules', e.message, 'error'); }
+    finally { setWorking(false); }
+  };
+  const loadHistory = async () => {
+    try {
+      const response = await fetch(`${API_URL}/substitutions/history`, { headers: authHeaders });
+      const data = await response.json(); if (!response.ok) throw new Error(data.error || 'Could not load history.');
+      setHistory(data.items);
+    } catch (e) { Swal.fire('History unavailable', e.message, 'error'); }
   };
 
   // Clicking any weekday cell sets selectedDay/period AND updates date to that week's day
@@ -999,29 +780,37 @@ const TeacherTimetableView = () => {
 
     // date of that day in the current week
     const newDate = weekDates[dayKey];
+    if (working) return;
+    if (newDate && newDate !== selectedDate && hasPendingChanges) { Swal.fire('Unsaved changes', 'Save the current date before selecting another date.', 'info'); return; }
     if (newDate && newDate !== selectedDate) {
       setSelectedDate(newDate);
     }
 
     setSelectedDay(dayKey);
     setSelectedPeriod(pid);
+    const first = targetsFor(records, selectedTeacher?.userId, newDate || selectedDate, pid)[0];
+    setSelectedClassKey(first ? cellKeyFor(dayKey, pid, first.classId, first.sectionId) : null);
     if (arrangementScope === 'SELECTED_PERIODS') {
       setAffectedPeriodIds((prev) => (prev.includes(pid) ? prev : [...prev, pid]));
     }
   };
 
   const changeWeek = (offsetDays) => {
+    if (working || hasPendingChanges) { Swal.fire('Unsaved changes', 'Save your draft before changing dates.', 'info'); return; }
     const next = parseISODateLocal(selectedDate);
     next.setDate(next.getDate() + offsetDays);
     setSelectedDate(formatDate(next));
     setSelectedDay(null);
     setSelectedPeriod(null);
+    setSelectedClassKey(null);
   };
 
   const goToday = () => {
+    if (working || hasPendingChanges) { Swal.fire('Unsaved changes', 'Save your draft before changing dates.', 'info'); return; }
     setSelectedDate(todayStr);
     setSelectedDay(null);
     setSelectedPeriod(null);
+    setSelectedClassKey(null);
   };
 
   /* ===================== UI ===================== */
@@ -1033,8 +822,8 @@ const TeacherTimetableView = () => {
             min-height: 100vh;
             padding: 24px;
             background:
-              radial-gradient(circle at top left, rgba(59, 130, 246, 0.12), transparent 32%),
-              linear-gradient(180deg, #f8fbff 0%, #eef3fb 100%);
+              radial-gradient(circle at top left, color-mix(in srgb, var(--edb-primary) 12%, transparent), transparent 32%),
+              linear-gradient(180deg, var(--edb-surface) 0%, var(--edb-dashboard-bg) 100%);
           }
 
           .ttv-shell {
@@ -1044,11 +833,11 @@ const TeacherTimetableView = () => {
           }
 
           .ttv-hero {
-            background: linear-gradient(135deg, #0f172a 0%, #1d4ed8 52%, #0891b2 100%);
-            color: #fff;
+            background: linear-gradient(135deg, var(--edb-primary-dark) 0%, var(--edb-primary) 52%, #0891b2 100%);
+            color: var(--edb-on-primary);
             border-radius: 24px;
             padding: 24px;
-            box-shadow: 0 20px 50px rgba(15, 23, 42, 0.18);
+            box-shadow: 0 20px 50px color-mix(in srgb, var(--edb-primary-dark) 18%, transparent);
             overflow: hidden;
             position: relative;
           }
@@ -1061,27 +850,27 @@ const TeacherTimetableView = () => {
             right: -80px;
             top: -120px;
             border-radius: 999px;
-            background: rgba(255, 255, 255, 0.12);
+            background: color-mix(in srgb, var(--edb-surface) 12%, transparent);
           }
 
           .ttv-glass-card {
-            background: rgba(255, 255, 255, 0.98);
-            border: 1px solid rgba(226, 232, 240, 0.9);
+            background: color-mix(in srgb, var(--edb-surface) 98%, transparent);
+            border: 1px solid color-mix(in srgb, var(--edb-border) 90%, transparent);
             border-radius: 22px;
-            box-shadow: 0 16px 45px rgba(15, 23, 42, 0.08);
+            box-shadow: 0 16px 45px color-mix(in srgb, var(--edb-primary-dark) 8%, transparent);
           }
 
           .ttv-stat-card {
-            background: #fff;
-            border: 1px solid #e2e8f0;
+            background: var(--edb-surface);
+            border: 1px solid var(--edb-border);
             border-radius: 18px;
             padding: 16px;
             height: 100%;
-            box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+            box-shadow: 0 10px 30px color-mix(in srgb, var(--edb-primary-dark) 6%, transparent);
           }
 
           .ttv-stat-label {
-            color: #64748b;
+            color: var(--edb-muted-text);
             font-size: 0.78rem;
             font-weight: 700;
             text-transform: uppercase;
@@ -1089,31 +878,31 @@ const TeacherTimetableView = () => {
           }
 
           .ttv-stat-value {
-            color: #0f172a;
+            color: var(--edb-text);
             font-size: 1.45rem;
             font-weight: 800;
             line-height: 1.2;
           }
 
           .ttv-toolbar {
-            background: #fff;
-            border: 1px solid #e2e8f0;
+            background: var(--edb-surface);
+            border: 1px solid var(--edb-border);
             border-radius: 20px;
             padding: 16px;
-            box-shadow: 0 10px 30px rgba(15, 23, 42, 0.05);
+            box-shadow: 0 10px 30px color-mix(in srgb, var(--edb-primary-dark) 5%, transparent);
           }
 
           .ttv-custom-scrollbar::-webkit-scrollbar { width: 8px; height: 9px; }
-          .ttv-custom-scrollbar::-webkit-scrollbar-track { background: #edf2f7; border-radius: 999px; }
-          .ttv-custom-scrollbar::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 999px; }
-          .ttv-custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #64748b; }
+          .ttv-custom-scrollbar::-webkit-scrollbar-track { background: var(--edb-dashboard-bg); border-radius: 999px; }
+          .ttv-custom-scrollbar::-webkit-scrollbar-thumb { background: var(--edb-border); border-radius: 999px; }
+          .ttv-custom-scrollbar::-webkit-scrollbar-thumb:hover { background: var(--edb-muted-text); }
 
           .ttv-table-wrap {
             max-height: 68vh;
             overflow: auto;
             border-radius: 18px;
-            border: 1px solid #e2e8f0;
-            background: #fff;
+            border: 1px solid var(--edb-border);
+            background: var(--edb-surface);
           }
 
           .ttv-table {
@@ -1126,12 +915,12 @@ const TeacherTimetableView = () => {
             position: sticky;
             top: 0;
             z-index: 4;
-            background: #f8fafc;
-            color: #334155;
+            background: var(--edb-surface);
+            color: var(--edb-text);
             font-size: 0.78rem;
             text-transform: uppercase;
             letter-spacing: 0.04em;
-            border-bottom: 1px solid #e2e8f0 !important;
+            border-bottom: 1px solid var(--edb-border) !important;
           }
 
           .ttv-table .ttv-day-cell,
@@ -1139,17 +928,17 @@ const TeacherTimetableView = () => {
             position: sticky;
             left: 0;
             z-index: 3;
-            background: #fff;
+            background: var(--edb-surface);
           }
 
           .ttv-table .ttv-day-head {
             z-index: 5;
-            background: #f8fafc;
+            background: var(--edb-surface);
           }
 
           .ttv-table td,
           .ttv-table th {
-            border-color: #e2e8f0 !important;
+            border-color: var(--edb-border) !important;
           }
 
           .ttv-cell {
@@ -1165,44 +954,44 @@ const TeacherTimetableView = () => {
           }
 
           .ttv-cell:hover {
-            background: #f8fbff;
-            box-shadow: inset 0 0 0 2px rgba(37, 99, 235, 0.12);
+            background: var(--edb-surface);
+            box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--edb-primary-dark) 12%, transparent);
           }
 
           .ttv-selected-cell {
-            background: #fff7ed !important;
-            box-shadow: inset 0 0 0 2px #f59e0b !important;
+            background: var(--edb-surface) !important;
+            box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--edb-primary-dark) 100%, transparent) !important;
           }
 
           .ttv-sub-cell {
-            background: #ecfdf5 !important;
+            background: var(--edb-primary-soft) !important;
             box-shadow: inset 0 0 0 2px #22c55e !important;
           }
 
           .ttv-free-cell {
-            background: #f8fafc;
+            background: var(--edb-surface);
             cursor: not-allowed;
-            color: #94a3b8;
+            color: var(--edb-muted-text);
           }
 
           .ttv-class-pill {
-            background: #ffffff;
-            border: 1px solid #dbeafe;
-            border-left: 4px solid #2563eb;
+            background: var(--edb-surface);
+            border: 1px solid var(--edb-border);
+            border-left: 4px solid var(--edb-primary);
             border-radius: 12px;
             padding: 8px;
             margin-bottom: 7px;
-            box-shadow: 0 6px 16px rgba(37, 99, 235, 0.08);
+            box-shadow: 0 6px 16px color-mix(in srgb, var(--edb-primary-dark) 8%, transparent);
           }
 
           .ttv-class-name {
-            color: #0f172a;
+            color: var(--edb-text);
             font-weight: 800;
             font-size: 0.86rem;
           }
 
           .ttv-subject-name {
-            color: #475569;
+            color: var(--edb-text);
             font-size: 0.79rem;
             margin-top: 2px;
           }
@@ -1217,18 +1006,18 @@ const TeacherTimetableView = () => {
             font-weight: 700;
           }
 
-          .ttv-badge-blue { color: #1d4ed8; background: #dbeafe; }
+          .ttv-badge-blue { color: var(--edb-primary-text); background: var(--edb-primary-soft); }
           .ttv-badge-green { color: #047857; background: #d1fae5; }
-          .ttv-badge-orange { color: #c2410c; background: #ffedd5; }
-          .ttv-badge-gray { color: #475569; background: #f1f5f9; }
-          .ttv-badge-red { color: #b91c1c; background: #fee2e2; }
+          .ttv-badge-orange { color: #c2410c; background: var(--edb-primary-soft); }
+          .ttv-badge-gray { color: var(--edb-text); background: var(--edb-surface); }
+          .ttv-badge-red { color: #b91c1c; background: var(--edb-primary-soft); }
 
           .ttv-sub-badge {
             position: absolute;
             bottom: 7px;
             right: 7px;
             background: #16a34a;
-            color: white;
+            color: var(--edb-on-primary);
             padding: 5px 9px;
             font-size: 0.72rem;
             border-radius: 999px;
@@ -1247,17 +1036,17 @@ const TeacherTimetableView = () => {
           }
 
           .ttv-panel {
-            background: #fff;
-            border: 1px solid #e2e8f0;
+            background: var(--edb-surface);
+            border: 1px solid var(--edb-border);
             border-radius: 20px;
-            box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+            box-shadow: 0 10px 30px color-mix(in srgb, var(--edb-primary-dark) 6%, transparent);
             overflow: hidden;
           }
 
           .ttv-panel-head {
             padding: 16px 18px;
-            border-bottom: 1px solid #e2e8f0;
-            background: #f8fafc;
+            border-bottom: 1px solid var(--edb-border);
+            background: var(--edb-surface);
           }
 
           .ttv-panel-body {
@@ -1266,8 +1055,8 @@ const TeacherTimetableView = () => {
 
           .ttv-teacher-card {
             width: 100%;
-            border: 1px solid #dbeafe;
-            background: #fff;
+            border: 1px solid var(--edb-border);
+            background: var(--edb-surface);
             border-radius: 16px;
             padding: 12px 14px;
             text-align: left;
@@ -1281,15 +1070,15 @@ const TeacherTimetableView = () => {
 
           .ttv-teacher-card:hover {
             transform: translateY(-1px);
-            border-color: #2563eb;
-            box-shadow: 0 12px 24px rgba(37, 99, 235, 0.12);
+            border-color: var(--edb-primary);
+            box-shadow: 0 12px 24px color-mix(in srgb, var(--edb-primary-dark) 12%, transparent);
           }
 
           .ttv-teacher-card.active,
           .ttv-teacher-card:disabled {
             cursor: not-allowed;
             border-color: #22c55e;
-            background: #ecfdf5;
+            background: var(--edb-primary-soft);
             transform: none;
           }
 
@@ -1297,21 +1086,21 @@ const TeacherTimetableView = () => {
             position: sticky;
             bottom: 0;
             z-index: 6;
-            background: rgba(255, 255, 255, 0.92);
+            background: color-mix(in srgb, var(--edb-surface) 92%, transparent);
             backdrop-filter: blur(10px);
-            border: 1px solid #e2e8f0;
+            border: 1px solid var(--edb-border);
             border-radius: 18px;
-            box-shadow: 0 -8px 30px rgba(15, 23, 42, 0.07);
+            box-shadow: 0 -8px 30px color-mix(in srgb, var(--edb-primary-dark) 7.000000000000001%, transparent);
             padding: 14px;
           }
 
           .ttv-empty-state {
-            border: 1px dashed #cbd5e1;
+            border: 1px dashed var(--edb-border);
             border-radius: 18px;
             padding: 24px;
-            background: #f8fafc;
+            background: var(--edb-surface);
             text-align: center;
-            color: #64748b;
+            color: var(--edb-muted-text);
           }
 
           .ttv-step-chip {
@@ -1320,40 +1109,40 @@ const TeacherTimetableView = () => {
             gap: 7px;
             padding: 7px 11px;
             border-radius: 999px;
-            background: #f1f5f9;
-            color: #64748b;
+            background: var(--edb-surface);
+            color: var(--edb-muted-text);
             font-size: .78rem;
             font-weight: 700;
-            border: 1px solid #e2e8f0;
+            border: 1px solid var(--edb-border);
           }
           .ttv-step-chip strong {
             width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center;
-            background: #cbd5e1; color: #fff; font-size: .7rem;
+            background: var(--edb-border); color: var(--edb-on-primary); font-size: .7rem;
           }
-          .ttv-step-chip.active { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
-          .ttv-step-chip.active strong { background: #2563eb; }
+          .ttv-step-chip.active { background: var(--edb-surface); color: var(--edb-primary-text); border-color: var(--edb-border); }
+          .ttv-step-chip.active strong { background: var(--edb-primary); }
 
           .ttv-day-summary {
             display: flex; justify-content: space-between; align-items: center; gap: 12px;
-            padding: 14px 16px; border: 1px solid #e2e8f0; border-radius: 16px; background: #f8fafc;
+            padding: 14px 16px; border: 1px solid var(--edb-border); border-radius: 16px; background: var(--edb-surface);
           }
           .ttv-period-grid {
             display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px;
           }
           .ttv-period-card {
-            min-height: 150px; padding: 14px; border-radius: 16px; border: 1px solid #dbe3ee;
-            background: #fff; text-align: left; transition: .18s ease; cursor: pointer;
+            min-height: 150px; padding: 14px; border-radius: 16px; border: 1px solid var(--edb-border);
+            background: var(--edb-surface); text-align: left; transition: .18s ease; cursor: pointer;
           }
           .ttv-period-card:hover:not(.disabled) {
-            transform: translateY(-2px); border-color: #93c5fd; box-shadow: 0 10px 22px rgba(37,99,235,.09);
+            transform: translateY(-2px); border-color: var(--edb-border); box-shadow: 0 10px 22px color-mix(in srgb, var(--edb-primary-dark) 9%, transparent);
           }
-          .ttv-period-card.selected { border: 2px solid #2563eb; background: #eff6ff; }
+          .ttv-period-card.selected { border: 2px solid var(--edb-primary); background: var(--edb-surface); }
           .ttv-period-card.assigned { box-shadow: inset 0 0 0 1px #86efac; }
-          .ttv-period-card.disabled { cursor: default; background: #f8fafc; opacity: .72; }
-          .ttv-period-label { font-size: .78rem; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: .04em; }
-          .ttv-period-empty { margin-top: 26px; text-align: center; color: #94a3b8; font-size: .85rem; font-weight: 600; }
-          .ttv-assigned-teacher { padding: 7px 9px; border-radius: 10px; background: #ecfdf5; color: #047857; font-size: .78rem; font-weight: 800; }
-          .ttv-recommended { padding: 3px 7px; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: .66rem; font-weight: 800; flex-shrink: 0; }
+          .ttv-period-card.disabled { cursor: default; background: var(--edb-surface); opacity: .72; }
+          .ttv-period-label { font-size: .78rem; font-weight: 800; color: var(--edb-text); text-transform: uppercase; letter-spacing: .04em; }
+          .ttv-period-empty { margin-top: 26px; text-align: center; color: var(--edb-muted-text); font-size: .85rem; font-weight: 600; }
+          .ttv-assigned-teacher { padding: 7px 9px; border-radius: 10px; background: var(--edb-primary-soft); color: #047857; font-size: .78rem; font-weight: 800; }
+          .ttv-recommended { padding: 3px 7px; border-radius: 999px; background: var(--edb-primary-soft); color: #92400e; font-size: .66rem; font-weight: 800; flex-shrink: 0; }
 
           @media (max-width: 991px) {
             .ttv-page { padding: 14px; }
@@ -1368,17 +1157,17 @@ const TeacherTimetableView = () => {
           <div className="row align-items-center g-3 position-relative" style={{ zIndex: 1 }}>
             <div className="col-lg-7">
               <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
-                <span className="ttv-badge-soft" style={{ background: 'rgba(255,255,255,0.16)', color: '#fff' }}>
+                <span className="ttv-badge-soft" style={{ background: "color-mix(in srgb, var(--edb-surface) 16%, transparent)", color: "var(--edb-text)" }}>
                   Weekly View
                 </span>
                 {hasPendingChanges && (
-                  <span className="ttv-badge-soft" style={{ background: 'rgba(251,191,36,0.2)', color: '#fde68a' }}>
+                  <span className="ttv-badge-soft" style={{ background: "color-mix(in srgb, var(--edb-accent) 20%, transparent)", color: "var(--edb-accent-text)" }}>
                     Unsaved Changes
                   </span>
                 )}
               </div>
               <h2 className="mb-2 fw-bold">Substitution & Period Arrangement</h2>
-              <p className="mb-0" style={{ color: 'rgba(255,255,255,0.82)', maxWidth: 760 }}>
+              <p className="mb-0" style={{ color: "color-mix(in srgb, var(--edb-on-primary) 82%, transparent)", maxWidth: 760 }}>
                 Arrange periods for absence, leave, official duties, meetings and temporary unavailability with smart workload-aware recommendations.
               </p>
             </div>
@@ -1386,14 +1175,14 @@ const TeacherTimetableView = () => {
             <div className="col-lg-5">
               <div className="row g-2">
                 <div className="col-6">
-                  <div className="p-3 rounded-4" style={{ background: 'rgba(255,255,255,0.14)' }}>
-                    <div className="small" style={{ color: 'rgba(255,255,255,0.72)' }}>Selected Teacher</div>
+                  <div className="p-3 rounded-4" style={{ background: "color-mix(in srgb, var(--edb-surface) 14%, transparent)" }}>
+                    <div className="small" style={{ color: "color-mix(in srgb, var(--edb-on-primary) 72%, transparent)" }}>Selected Teacher</div>
                     <div className="fw-bold text-truncate">{selectedTeacher?.name || '—'}</div>
                   </div>
                 </div>
                 <div className="col-6">
-                  <div className="p-3 rounded-4" style={{ background: 'rgba(255,255,255,0.14)' }}>
-                    <div className="small" style={{ color: 'rgba(255,255,255,0.72)' }}>Week</div>
+                  <div className="p-3 rounded-4" style={{ background: "color-mix(in srgb, var(--edb-surface) 14%, transparent)" }}>
+                    <div className="small" style={{ color: "color-mix(in srgb, var(--edb-on-primary) 72%, transparent)" }}>Week</div>
                     <div className="fw-bold">{weekLabel}</div>
                   </div>
                 </div>
@@ -1453,6 +1242,7 @@ const TeacherTimetableView = () => {
               <label htmlFor="teacherSelect" className="form-label fw-semibold">Teacher to Arrange</label>
               <select
                 id="teacherSelect"
+                disabled={working || hasPendingChanges}
                 className="form-select"
                 value={selectedTeacher?.userId ?? ''}
                 onChange={(e) => {
@@ -1478,6 +1268,7 @@ const TeacherTimetableView = () => {
               <input
                 type="date"
                 id="substitutionDate"
+                disabled={working || hasPendingChanges}
                 className="form-control"
                 value={selectedDate}
                 onChange={(e) => {
@@ -1485,6 +1276,7 @@ const TeacherTimetableView = () => {
                   setSelectedDate(v);
                   setSelectedDay(null);
                   setSelectedPeriod(null);
+                  setSelectedClassKey(null);
                 }}
               />
             </div>
@@ -1617,8 +1409,9 @@ const TeacherTimetableView = () => {
                     {periods.map((p) => {
                       const dayKey = weekdayOfSelectedDate;
                       const records = dayKey ? (grid[dayKey]?.[p.id] || []) : [];
-                      const key = dayKey ? `${dayKey}_${p.id}` : '';
-                      const sub = key ? substitutions[key] : null;
+                      const covers = dayKey ? targetsFor(records, selectedTeacher?.userId, selectedDate, p.id)
+                        .map(t => substitutions[cellKeyFor(dayKey, p.id, t.classId, t.sectionId)]).filter(Boolean) : [];
+                      const sub = covers[0];
                       const selected = selectedDay === dayKey && selectedPeriod === p.id;
                       const holiday = dayKey ? holidayByDate[weekDates[dayKey]] : null;
                       const disabled = !dayKey || Boolean(holiday) || !records.length;
@@ -1647,7 +1440,7 @@ const TeacherTimetableView = () => {
                                   <div className="small text-muted">{safeGetSubjectName(rec)}</div>
                                 </div>
                               ))}
-                              {sub && <div className="ttv-assigned-teacher mt-2"><i className="bi bi-person-check-fill"></i> {getSubTeacherName(sub)}</div>}
+                              {covers.map((cover, idx) => <div key={idx} className="ttv-assigned-teacher mt-2"><i className="bi bi-person-check-fill"></i> {getSubTeacherName(cover)}</div>)}
                             </div>
                           ) : (
                             <div className="ttv-period-empty">Free period</div>
@@ -1696,10 +1489,12 @@ const TeacherTimetableView = () => {
                               </td>
                             ) : (
                               periods.map((p) => {
-                                const cellKey = `${dayKey}_${p.id}`;
                                 const isSelected = dayKey === selectedDay && p.id === selectedPeriod;
-                                const hasSub = Boolean(substitutions[cellKey]);
                                 const records = grid[dayKey]?.[p.id] || [];
+                                const covers = targetsFor(records, selectedTeacher?.userId, weekDates[dayKey], p.id)
+                                  .map(t => ({ key: cellKeyFor(dayKey, p.id, t.classId, t.sectionId), target: t }))
+                                  .filter(({ key }) => Boolean(substitutions[key]));
+                                const hasSub = covers.length > 0;
 
                                 return (
                                   <td
@@ -1722,19 +1517,14 @@ const TeacherTimetableView = () => {
                                       </div>
                                     )}
 
-                                    {hasSub && (
-                                      <div
-                                        className="ttv-sub-badge"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          removeSubstitution(cellKey);
-                                        }}
-                                        title="Click to remove substitution"
-                                      >
-                                        <span>{getSubTeacherName(substitutions[cellKey])}</span>
+                                    {covers.map(({ key, target }) => (
+                                      <div key={key} className="ttv-sub-badge"
+                                        onClick={(e) => { e.stopPropagation(); removeSubstitution(key); }}
+                                        title="Click to remove this class substitution">
+                                        <span>Class {target.classId}: {getSubTeacherName(substitutions[key])}</span>
                                         <strong>×</strong>
                                       </div>
-                                    )}
+                                    ))}
                                   </td>
                                 );
                               })
@@ -1749,13 +1539,13 @@ const TeacherTimetableView = () => {
                     </tbody>
                     <tfoot>
                       <tr>
-                        <th className="ttv-day-cell" style={{ background: '#f8fafc' }}>Total</th>
+                        <th className="ttv-day-cell" style={{ background: "var(--edb-surface)" }}>Total</th>
                         {periods.map((p) => (
-                          <th key={p.id} style={{ background: '#f8fafc' }}>
+                          <th key={p.id} style={{ background: "var(--edb-surface)" }}>
                             <span className="ttv-badge-soft ttv-badge-gray">{columnWorkloads[p.id] || 0}</span>
                           </th>
                         ))}
-                        <th style={{ background: '#f8fafc' }}>
+                        <th style={{ background: "var(--edb-surface)" }}>
                           <span className="ttv-badge-soft ttv-badge-blue">{overallWorkload}</span>
                         </th>
                       </tr>
@@ -1791,14 +1581,24 @@ const TeacherTimetableView = () => {
                     </div>
 
                     {selectedCellRecords.length ? (
-                      selectedCellRecords.map((rec, idx) => (
-                        <div key={idx} className="p-3 rounded-4 mb-2" style={{ background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                      selectedCellRecords.map((rec, idx) => {
+                        const target = targetForRecord(rec, selectedTeacher?.userId, selectedDate, selectedPeriod);
+                        if (!target) return null;
+                        const key = cellKeyFor(selectedDay, selectedPeriod, target.classId, target.sectionId);
+                        return (
+                        <div key={key} role="button" tabIndex={0}
+                          onClick={() => setSelectedClassKey(key)}
+                          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedClassKey(key); } }}
+                          aria-pressed={currentCellKey === key}
+                          className="p-3 rounded-4 mb-2" style={{ cursor: 'pointer', background: "var(--edb-surface)", border: currentCellKey === key ? '2px solid var(--bs-primary)' : '1px solid var(--edb-border)' }}>
+                          <div className="small fw-semibold text-primary">{currentCellKey === key ? 'Selected for substitution' : 'Click to select this class'}</div>
                           <div className="small text-muted">Class</div>
                           <div className="fw-bold text-dark">{safeGetClassName(rec) || '—'}</div>
                           <div className="small text-muted mt-2">Subject</div>
                           <div className="fw-semibold text-dark">{safeGetSubjectName(rec)}</div>
                         </div>
-                      ))
+                        );
+                      })
                     ) : (
                       <div className="ttv-empty-state">No class record found.</div>
                     )}
@@ -1807,6 +1607,22 @@ const TeacherTimetableView = () => {
                       <div className="alert alert-success py-2 px-3 mt-3 mb-0">
                         <div className="small text-muted">Assigned Substitute</div>
                         <div className="fw-bold">{getSubTeacherName(currentCellSubstitution)}</div>
+                        <div className="small">{currentCellSubstitution.acknowledgedAt ? `Acknowledged ${new Date(currentCellSubstitution.acknowledgedAt).toLocaleString()}` : currentCellSubstitution.createdAt ? 'Awaiting teacher acknowledgement' : 'Draft — save to notify the teacher'}</div>
+                        <button type="button" className="btn btn-sm btn-outline-danger mt-2"
+                          disabled={working || substitutionsLoading || Boolean(assignmentLoadError)}
+                          onClick={() => removeSubstitution(currentCellKey)}>
+                          Remove Assignment
+                        </button>
+                      </div>
+                    )}
+                    {currentCellPendingRemoval && (
+                      <div className="alert alert-warning py-2 px-3 mt-3 mb-0">
+                        <div className="fw-bold">Removal pending</div>
+                        <div className="small">Save Current Cell or Save All Changes to cancel this assignment.</div>
+                        <button type="button" className="btn btn-sm btn-outline-secondary mt-2"
+                          disabled={working} onClick={() => setSubstitutions(prev => ({ ...prev, [currentCellKey]: originalSubs[currentCellKey] }))}>
+                          Undo Removal
+                        </button>
                       </div>
                     )}
                   </>
@@ -1826,13 +1642,34 @@ const TeacherTimetableView = () => {
                     <div className="small text-muted">Smart match • subject/class fit • workload</div>
                   </div>
                   {selectedDay && selectedPeriod != null && (
-                    <span className="ttv-badge-soft ttv-badge-green">{availableTeachersWithWorkload.length}</span>
+                    <span className="ttv-badge-soft ttv-badge-green" aria-label={recommendationsLoading ? 'Loading available teachers' : `${availableTeachersWithWorkload.length} available teachers`}>
+                      {recommendationsLoading ? '…' : availableTeachersWithWorkload.length}
+                    </span>
                   )}
                 </div>
               </div>
 
               <div className="ttv-panel-body">
-                {selectedDay && selectedPeriod != null && availableTeachersWithWorkload.length > 0 && (
+                {recommendationsLoading && (
+                  <div role="status" aria-live="polite" aria-busy="true" className="mb-3">
+                    <div className="d-flex align-items-center gap-2 rounded border p-3 mb-2" style={{ background: '#fff8f8', borderColor: '#edd4d4' }}>
+                      <span className="spinner-border spinner-border-sm text-danger" aria-hidden="true" />
+                      <div>
+                        <div className="fw-semibold">Finding available teachers…</div>
+                        <div className="small text-muted">Checking timetable conflicts, subject match and workload.</div>
+                      </div>
+                    </div>
+                    {[1, 2, 3].map((item) => (
+                      <div className="rounded border p-3 mb-2 placeholder-glow" key={`teacher-loading-${item}`} aria-hidden="true">
+                        <span className="placeholder col-6 mb-2" style={{ display: 'block' }} />
+                        <span className="placeholder col-10" style={{ display: 'block' }} />
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {!recommendationsLoading && recommendationError && <div className="alert alert-warning" role="alert">{recommendationError} <button type="button" className="btn btn-sm btn-outline-dark" onClick={() => setPolicyVersion(v => v + 1)}>Retry</button></div>}
+                {!recommendationsLoading && excludedTeachers.length > 0 && <details className="mb-3"><summary>Why {excludedTeachers.length} teachers are excluded</summary>{excludedTeachers.map(t => <div key={t.id} className="small">{t.name}: {t.reason}</div>)}</details>}
+                {!recommendationsLoading && selectedDay && selectedPeriod != null && availableTeachersWithWorkload.length > 0 && (
                   <>
                     <button type="button" className="btn btn-primary w-100 mb-2" onClick={useRecommendedTeacher}>
                       <i className="bi bi-stars me-2"></i>Use Smart Pick: {recommendedTeacher?.name}
@@ -1846,7 +1683,7 @@ const TeacherTimetableView = () => {
                     />
                   </>
                 )}
-                <div className="ttv-custom-scrollbar" style={{ maxHeight: 390, overflowY: 'auto' }}>
+                {!recommendationsLoading && <div className="ttv-custom-scrollbar" style={{ maxHeight: 390, overflowY: 'auto' }}>
                 {selectedDay && selectedPeriod != null ? (
                   filteredAvailableTeachers.length ? (
                     <div className="d-flex flex-column gap-2">
@@ -1859,7 +1696,7 @@ const TeacherTimetableView = () => {
                             type="button"
                             key={t.id}
                             className={`ttv-teacher-card ${isSelectedSame ? 'active' : ''}`}
-                            disabled={isSelectedSame}
+                            disabled={isSelectedSame || working || recommendationsLoading}
                             onClick={() => handleTeacherSubstitution(t)}
                             title={`Weekly: ${t.weeklyWorkload ?? 0} | ${prettyDay(selectedDay)}: ${t.dayWorkload ?? 0}`}
                           >
@@ -1870,10 +1707,10 @@ const TeacherTimetableView = () => {
                                   <span className="ttv-recommended">Recommended</span>
                                 )}
                               </div>
-                              <div className="small text-muted text-truncate">{t.smartReason || 'Available for this period'}</div>
+                              <div className="small text-muted">{t.smartReason || 'Available for this period'}</div>
                             </div>
                             <div className="text-end flex-shrink-0">
-                              <span className="ttv-badge-soft ttv-badge-orange">Match {t.smartScore ?? '—'}%</span>
+                              <span className="ttv-badge-soft ttv-badge-orange">Score {t.smartScore ?? '—'}/100</span>
                               <div className="mt-1">
                                 <span className="ttv-badge-soft ttv-badge-blue">Week {t.weeklyWorkload ?? 0}</span>
                               </div>
@@ -1895,10 +1732,24 @@ const TeacherTimetableView = () => {
                     Choose a class period first. Available teachers will appear here.
                   </div>
                 )}
-                </div>
+                </div>}
               </div>
             </div>
           </div>
+        </div>
+
+        <div className="ttv-panel mt-3 p-3">
+          {assignmentLoadError && <div className="alert alert-danger" role="alert">{assignmentLoadError} <button type="button" className="btn btn-sm btn-outline-dark" onClick={() => setAssignmentLoadVersion(v => v + 1)}>Retry loading assignments</button></div>}
+          <div className="d-flex flex-wrap gap-2">
+            <button type="button" className="btn btn-outline-primary" disabled={working || substitutionsLoading || Boolean(assignmentLoadError) || !selectedTeacher} onClick={suggestAll}>{working ? 'Working…' : 'Suggest all affected periods'}</button>
+            <button type="button" className="btn btn-outline-secondary" onClick={loadHistory}>Assignment history</button>
+          </div>
+          <p className="small text-muted mt-2">Suggestions fill unassigned periods for this date. Review the draft before saving. Scores rank suitability; they are not percentages.</p>
+          {unresolved.map((row, i) => <div key={i} className="alert alert-warning py-2">Period {row.periodId}: {row.reason}</div>)}
+          <details><summary>Workload and fairness rules</summary>
+            {policy ? <><div className="row mt-2">{Object.entries(POLICY_LABELS).map(([key, label]) => <label key={key} className="col-md-4 mb-2">{label}<input type="number" className="form-control" min={key === 'minFreePeriods' ? 0 : 1} max={key === 'fairnessDays' ? 90 : 30} value={policy[key]} onChange={e => setPolicy(prev => ({ ...prev, [key]: e.target.value }))} /></label>)}</div><button type="button" className="btn btn-outline-primary" disabled={working} onClick={savePolicy}>Save rules</button></> : <p>Rules have not loaded. Use Retry above.</p>}
+          </details>
+          {history && <div className="table-responsive mt-3"><div className="d-flex justify-content-between"><strong>Latest 100 changes</strong><button className="btn btn-sm btn-link" onClick={() => setHistory(null)}>Close</button></div><table className="table table-sm"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Assignment</th><th>Notification</th></tr></thead><tbody>{history.map(row => <tr key={row.id}><td>{new Date(row.createdAt).toLocaleString()}</td><td>{row.actorName}</td><td>{row.action}</td><td>{(row.after || row.before)?.date || 'Rules'}{(row.after || row.before)?.periodId ? ` · Period ${(row.after || row.before).periodId}` : ''}{row.before?.teacherId ? ` · Teacher ${row.before.teacherId}` : ''}{row.after?.teacherId ? ` → ${row.after.teacherId}` : ''}</td><td>{Array.isArray(row.delivery) ? row.delivery.map(d => `${d.userId}: ${d.status}`).join(', ') : row.delivery?.status || (['acknowledged', 'policy_changed'].includes(row.action) ? '—' : 'Pending')}</td></tr>)}</tbody></table></div>}
         </div>
 
         <div className="ttv-actions-bar mt-3">
@@ -1913,12 +1764,14 @@ const TeacherTimetableView = () => {
             </div>
 
             <div className="d-flex flex-wrap gap-2">
+              <button type="button" className="btn btn-outline-secondary" disabled={working || !hasPendingChanges} onClick={() => { setSubstitutions({ ...originalSubs }); setUnresolved([]); }}>Discard draft</button>
               <button
                 type="button"
                 className="btn btn-outline-secondary"
                 onClick={() => {
                   setSelectedDay(null);
                   setSelectedPeriod(null);
+                  setSelectedClassKey(null);
                 }}
                 disabled={!selectedDay && selectedPeriod == null}
               >
@@ -1927,21 +1780,23 @@ const TeacherTimetableView = () => {
               <button
                 className="btn btn-success"
                 onClick={handleSubmitSubstitutions}
-                disabled={!currentCellKey || !substitutions[currentCellKey]}
+                disabled={working || substitutionsLoading || Boolean(assignmentLoadError) || !currentCellKey || (!substitutions[currentCellKey] && !currentCellPendingRemoval)}
                 title={
                   !currentCellKey
                     ? 'Select a cell first'
+                    : currentCellPendingRemoval
+                    ? 'Save cancellation of this assignment'
                     : !substitutions[currentCellKey]
                     ? 'Pick a substitute teacher'
-                    : 'Submit current cell'
+                    : 'Save this class substitution'
                 }
               >
-                Save Current Cell
+                {currentCellPendingRemoval ? 'Save Removal' : 'Save Current Cell'}
               </button>
               <button
                 className="btn btn-primary"
                 onClick={handleSubmitAllSubstitutions}
-                disabled={!hasPendingChanges}
+                disabled={working || substitutionsLoading || Boolean(assignmentLoadError) || !hasPendingChanges}
               >
                 Save All Changes
               </button>

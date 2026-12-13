@@ -19,6 +19,9 @@ import { CSS } from "@dnd-kit/utilities";
  * Helpers
  * ========================================= */
 const strId = (v) => (v === null || v === undefined ? "" : String(v));
+const componentLabel = (component) => component.abbreviation
+  ? `${component.abbreviation} - ${component.name}`
+  : String(component.name || "");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const safeMode = (m) => {
@@ -47,6 +50,7 @@ const missingMarksOptions = [
 
 const emptySchemeForm = (defaults = {}) => ({
   id: null,
+  display_name: "",
   session_id: "",
   class_id: "",
   subject_id: "",
@@ -111,9 +115,9 @@ function SortableRow({
       <td>{scheme.term?.name || "-"}</td>
 
       <td>
-        {scheme.component?.abbreviation
+        {scheme.display_name || (scheme.component?.abbreviation
           ? `${scheme.component.abbreviation} - ${scheme.component.name}`
-          : scheme.component?.name || "-"}
+          : scheme.component?.name || "-")}
       </td>
 
       <td style={{ width: 120 }}>
@@ -212,6 +216,10 @@ const ExamSchemeManagement = () => {
   const [subjects, setSubjects] = useState([]);
   const [terms, setTerms] = useState([]);
   const [components, setComponents] = useState([]);
+  const sortedFilterComponents = useMemo(
+    () => [...components].sort((a, b) => componentLabel(a).localeCompare(componentLabel(b), "en", { sensitivity: "base", numeric: true })),
+    [components]
+  );
 
   // Excel import/export for Exam Schemes
   const schemeImportInputRef = useRef(null);
@@ -236,6 +244,30 @@ const ExamSchemeManagement = () => {
   const [formData, setFormData] = useState(() => emptySchemeForm());
 
   const [isEditing, setIsEditing] = useState(false);
+  const [bulkEdit, setBulkEdit] = useState(null);
+  const [bulkEditSaving, setBulkEditSaving] = useState(false);
+  const submitBulkEdit = async () => {
+    const changes = {};
+    if (bulkEdit.displayNameEnabled) changes.display_name = bulkEdit.displayName.trim() || null;
+    if (bulkEdit.componentEnabled) {
+      if (!bulkEdit.componentId) return Swal.fire("Required", "Select a replacement component.", "warning");
+      changes.component_id = Number(bulkEdit.componentId);
+    }
+    if (bulkEdit.maxEnabled) changes.max_marks_override = bulkEdit.resetMax ? null : Number(bulkEdit.max);
+    if (bulkEdit.weightEnabled) changes.weightage_percent = Number(bulkEdit.weight);
+    if (!Object.keys(changes).length) return Swal.fire("Required", "Choose at least one field to update.", "warning");
+    if (bulkEdit.maxEnabled && !bulkEdit.resetMax && (!bulkEdit.max.trim() || !Number.isFinite(changes.max_marks_override) || changes.max_marks_override <= 0 || changes.max_marks_override > 10000)) return Swal.fire("Invalid Entry Max", "Enter a maximum greater than 0 and at most 10000.", "warning");
+    if (bulkEdit.weightEnabled && (!bulkEdit.weight.trim() || !Number.isFinite(changes.weightage_percent) || changes.weightage_percent < 0 || changes.weightage_percent > 100)) return Swal.fire("Invalid Weightage", "Enter a final weightage between 0 and 100.", "warning");
+    setBulkEditSaving(true);
+    try {
+      const { data } = await api.put("/exam-schemes/bulk-update", { ids: bulkEdit.ids, changes });
+      setBulkEdit(null);
+      await fetchSchemes();
+      Swal.fire("Updated", `${data.updated} displayed component rows updated.`, "success");
+    } catch (err) {
+      Swal.fire("Update Failed", err?.response?.data?.message || "Unable to update schemes.", "error");
+    } finally { setBulkEditSaving(false); }
+  };
   const [showModal, setShowModal] = useState(false);
 
   // Bulk Copy Subject Modal
@@ -322,7 +354,7 @@ const ExamSchemeManagement = () => {
         api.get("/classes"),
         api.get("/subjects"),
         api.get("/terms"),
-        api.get("/assessment-components"),
+        api.get("/assessment-components", { params: { include_inactive: true } }),
       ]);
 
       setSessions(sessRes.data || []);
@@ -538,6 +570,7 @@ const ExamSchemeManagement = () => {
       subject_id: strId(scheme.subject_id),
       term_id: strId(scheme.term_id),
       component_id: strId(scheme.component_id),
+      display_name: scheme.display_name || "",
       weightage_percent: strId(scheme.weightage_percent),
       max_marks_override: strId(scheme.max_marks_override),
       result_group_code: strId(scheme.result_group_code),
@@ -1411,6 +1444,9 @@ const ExamSchemeManagement = () => {
             🧨 Delete All Displayed
           </Button>
 
+          <Button variant="outline-primary" disabled={!schemes.length} onClick={() => setBulkEdit({ ids: schemes.map((row) => row.id), componentEnabled: false, componentId: "", displayNameEnabled: false, displayName: "", maxEnabled: false, weightEnabled: false, resetMax: false, max: "", weight: "" })}>
+            Bulk Update Displayed ({schemes.length})
+          </Button>
           <Button variant="success" onClick={() => openModal()}>
             ➕ Add Scheme
           </Button>
@@ -1532,11 +1568,9 @@ const ExamSchemeManagement = () => {
             className="form-control"
           >
             <option value="">All Components</option>
-            {components.map((component) => (
+            {sortedFilterComponents.map((component) => (
               <option key={component.id} value={String(component.id)}>
-                {component.abbreviation
-                  ? `${component.abbreviation} - ${component.name}`
-                  : component.name}
+                {componentLabel(component)}{!component.is_active ? " (Inactive)" : ""}
               </option>
             ))}
           </select>
@@ -1664,6 +1698,41 @@ const ExamSchemeManagement = () => {
         </div>
       </div>
 
+      <Modal show={Boolean(bulkEdit)} onHide={() => !bulkEditSaving && setBulkEdit(null)} centered>
+        <Modal.Header closeButton={!bulkEditSaving}><Modal.Title>Bulk Update Displayed Components</Modal.Title></Modal.Header>
+        <Modal.Body>
+          <p>Apply the same values to all <b>{bulkEdit?.ids.length}</b> displayed rows. Only checked fields will change. Locked rows must be unlocked first.</p>
+          {bulkEdit && <fieldset disabled={bulkEditSaving}>
+            <div className="mb-3">
+              <label><input type="checkbox" checked={bulkEdit.displayNameEnabled} onChange={(e) => setBulkEdit({ ...bulkEdit, displayNameEnabled: e.target.checked })} /> Update Display Name</label>
+              <input aria-label="Display Name" className="form-control mt-2" maxLength={100} disabled={!bulkEdit.displayNameEnabled} value={bulkEdit.displayName} onChange={(e) => setBulkEdit({ ...bulkEdit, displayName: e.target.value })} placeholder="e.g. PA-III" />
+              <small className="text-muted">Changes the label for these schemes while preserving entered marks. Leave blank to restore the original component name.</small>
+            </div>
+            <div className="mb-3">
+              <label><input type="checkbox" checked={bulkEdit.componentEnabled} onChange={(e) => setBulkEdit({ ...bulkEdit, componentEnabled: e.target.checked })} /> Replace Component</label>
+              <select aria-label="Replacement Component" className="form-select mt-2" disabled={!bulkEdit.componentEnabled} value={bulkEdit.componentId} onChange={(e) => setBulkEdit({ ...bulkEdit, componentId: e.target.value })}>
+                <option value="">Select replacement component</option>
+                {components.filter((component) => component.is_active !== false).map((component) => <option key={component.id} value={component.id}>{componentLabel(component)} ({component.component_type})</option>)}
+              </select>
+              <small className="text-muted">Replaces the component only in these rows. Existing results and duplicate components block replacement.</small>
+            </div>
+            <div className="mb-3">
+              <label><input type="checkbox" checked={bulkEdit.maxEnabled} onChange={(e) => setBulkEdit({ ...bulkEdit, maxEnabled: e.target.checked })} /> Update Entry Max</label>
+              <input aria-label="Entry Max" className="form-control mt-2" type="number" min="0.01" max="10000" step="any" disabled={!bulkEdit.maxEnabled || bulkEdit.resetMax} value={bulkEdit.max} onChange={(e) => setBulkEdit({ ...bulkEdit, max: e.target.value })} />
+              <label className="mt-2"><input type="checkbox" disabled={!bulkEdit.maxEnabled} checked={bulkEdit.resetMax} onChange={(e) => setBulkEdit({ ...bulkEdit, resetMax: e.target.checked })} /> Use component default maximum</label>
+            </div>
+            <div className="mb-3">
+              <label><input type="checkbox" checked={bulkEdit.weightEnabled} onChange={(e) => setBulkEdit({ ...bulkEdit, weightEnabled: e.target.checked })} /> Update Final Weightage</label>
+              <input aria-label="Final Weightage" className="form-control mt-2" type="number" min="0" max="100" step="any" disabled={!bulkEdit.weightEnabled} value={bulkEdit.weight} onChange={(e) => setBulkEdit({ ...bulkEdit, weight: e.target.value })} />
+            </div>
+          </fieldset>}
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" disabled={bulkEditSaving} onClick={() => setBulkEdit(null)}>Cancel</Button>
+          <Button disabled={bulkEditSaving} onClick={submitBulkEdit}>{bulkEditSaving ? "Updating..." : `Update All ${bulkEdit?.ids.length || 0} Rows`}</Button>
+        </Modal.Footer>
+      </Modal>
+
       {/* Add/Edit/Duplicate Modal */}
       <Modal show={showModal} onHide={closeModal} centered size="lg">
         <Modal.Header closeButton>
@@ -1776,7 +1845,7 @@ const ExamSchemeManagement = () => {
                 className="form-control"
               >
                 <option value="">Select Component</option>
-                {components.map((c) => (
+                {components.filter((c) => c.is_active || String(c.id) === String(formData.component_id)).map((c) => (
                   <option key={c.id} value={String(c.id)}>
                     {c.abbreviation ? `${c.abbreviation} - ${c.name}` : c.name}
                     {` (${c.component_type || "MARKS"}${
@@ -1785,6 +1854,12 @@ const ExamSchemeManagement = () => {
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div className="col-12 col-md-6">
+              <label htmlFor="scheme-display-name">Display Name (optional)</label>
+              <input id="scheme-display-name" name="display_name" className="form-control" maxLength={100} value={formData.display_name} onChange={handleChange} placeholder="e.g. PA-III" />
+              <small className="text-muted">Used for this scheme’s labels. Blank uses the original component name. Existing marks stay unchanged.</small>
             </div>
 
             <div className="col-12 col-md-6">

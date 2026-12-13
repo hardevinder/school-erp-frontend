@@ -1,0 +1,72 @@
+/* Responsive fleet cards: desktop table and behaviour stay untouched. */
+.bus-mobile-list { display: none; }
+@media (max-width: 767.98px) {
+  .bus-management-page { padding-inline: 12px; padding-bottom: max(24px, env(safe-area-inset-bottom)); }
+  .bus-page-heading h1 { font-size: clamp(1.55rem, 6vw, 2rem); line-height: 1.2; }
+  .bus-top-actions { display: grid !important; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px !important; }
+  .bus-top-actions .btn { min-height: 44px; width: 100%; white-space: normal; }
+  .bus-top-actions .btn:last-child { grid-column: 1 / -1; }
+  .bus-filter-bar { align-items: stretch !important; }
+  .bus-filter-bar > .form-control { max-width: none !important; width: 100%; min-height: 44px; flex: 0 0 100%; }
+  .bus-filter-bar > label { margin-left: 0 !important; min-height: 44px; }
+  .bus-filter-bar > label input { width: 18px; height: 18px; }
+  .bus-staff-summary { width: 100%; margin-left: 0 !important; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .bus-staff-summary .ms-2 { margin-left: 0 !important; }
+  .bus-desktop-table { display: none; }
+  .bus-mobile-list { display: grid; gap: 14px; }
+  .bus-mobile-card { background: var(--edb-surface, #fff); border: 1px solid var(--edb-border, #dee2e6); border-radius: 18px; padding: 16px; box-shadow: 0 6px 20px rgba(0, 0, 0, .055); min-width: 0; }
+  .bus-mobile-card-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .bus-mobile-title { display: flex; min-width: 0; align-items: center; gap: 10px; }
+  .bus-mobile-icon { flex: 0 0 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: #e9f5ef; color: #176e46; font-size: 1.25rem; }
+  .bus-mobile-title h2 { margin: 0; font-size: 1.1rem; font-weight: 750; overflow-wrap: anywhere; }
+  .bus-mobile-reg { font-size: .82rem; color: var(--edb-muted-text, #687583); overflow-wrap: anywhere; }
+  .bus-mobile-card-header > .badge { flex-shrink: 0; }
+  .bus-mobile-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 16px 0; padding: 13px; border-radius: 12px; background: var(--edb-dashboard-bg, #f6f8fb); }
+  .bus-mobile-details > div { min-width: 0; }
+  .bus-mobile-label { display: block; font-size: .77rem; margin-bottom: 2px; color: var(--edb-muted-text, #687583); }
+  .bus-mobile-details strong { display: block; font-size: .9rem; font-weight: 650; overflow-wrap: anywhere; }
+  .bus-mobile-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .bus-mobile-actions > .btn:not(.bus-mobile-delete) { min-height: 46px; font-size: .91rem; }
+  .bus-mobile-actions > .btn:not(.bus-mobile-delete):only-child { grid-column: 1 / -1; }
+  .bus-mobile-actions > .bus-mobile-delete { grid-column: 1 / -1; min-height: 38px; font-size: .85rem; }
+  .bus-mobile-empty { text-align: center; padding: 28px 12px; border: 1px dashed var(--edb-border, #dee2e6); border-radius: 14px; color: var(--edb-muted-text, #687583); }
+  .swal2-popup.busModal .bus-box { max-height: min(65dvh, 520px); }
+  .swal2-popup.busModal .bus-field { min-height: 44px; }
+}
+@media (max-width: 360px) {
+  .bus-mobile-details { gap: 9px; padding: 11px; }
+  .bus-mobile-card { padding: 12px; }
+  .bus-mobile-actions { grid-template-columns: 1fr; }
+  .bus-mobile-actions > .btn:not(.bus-mobile-delete) { grid-column: 1 / -1; }
+}
+
+/* Shared fleet workspace styling. */
+.bus-management-page { max-width: 1440px; padding-bottom: 32px; }
+.bus-page-heading { padding: 24px; background: var(--edb-surface, #fff); border: 1px solid var(--edb-border, #dce5e9); border-top: 4px solid #168475; border-radius: 18px; }
+.bus-page-heading h1 { font-size: 1.8rem; font-weight: 750; }
+.bus-management-page .btn { min-height: 44px; border-radius: 10px; }
+.bus-filter-bar { background: var(--edb-surface, #fff); border: 1px solid var(--edb-border, #dce5e9); border-radius: 16px; padding: 16px; }
+.bus-filter-bar .form-control { min-height: 46px; border-radius: 10px; }
+.bus-results-summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; margin-bottom: 8px; font-size: .85rem; color: var(--edb-muted-text, #687583); }
+.bus-desktop-table { border: 1px solid var(--edb-border, #dce5e9); border-radius: 16px; background: var(--edb-surface, #fff); }
+.bus-desktop-table table { margin-bottom: 0; }
+.bus-desktop-table th { padding: 16px 12px; font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+.bus-desktop-table td { padding: 16px 12px; }
+@media (min-width: 768px) and (max-width: 1199.98px) {
+  .bus-desktop-table { display: none; }
+  .bus-mobile-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .bus-mobile-card { padding: 18px; background: var(--edb-surface, #fff); border: 1px solid var(--edb-border, #dce5e9); border-radius: 16px; }
+  .bus-mobile-card-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .bus-mobile-title h2 { font-size: 1.2rem; overflow-wrap: anywhere; }
+  .bus-mobile-icon { display: none; }
+  .bus-mobile-reg, .bus-mobile-label { color: var(--edb-muted-text, #687583); font-size: .8rem; }
+  .bus-mobile-details { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-block: 20px; }
+  .bus-mobile-details strong, .bus-mobile-label { display: block; overflow-wrap: anywhere; }
+  .bus-mobile-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+}
+@media (max-width: 767.98px) {
+  .bus-page-heading { padding: 16px; gap: 18px !important; }
+  .bus-filter-bar { padding: 12px; }
+  .bus-filter-bar .form-control, .swal2-popup.busModal .bus-field { font-size: 16px; }
+  .bus-mobile-title > div { min-width: 0; }
+}

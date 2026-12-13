@@ -147,3 +147,8 @@ if (typeof window !== "undefined") {
 }
 
 export default socket;
+/** Runs on every (re)connect, so live views can refetch events they missed. */
+export function onSocketConnected(handler) {
+  socket.on("connect", handler);
+  return () => socket.off("connect", handler);
+}

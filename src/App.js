@@ -8,6 +8,8 @@ import "react-toastify/dist/ReactToastify.css";
 import socket from "./socket";
 
 import AppLayout from "./layouts/AppLayout";
+import WebsiteManager from './pages/website-manager/WebsiteManager'; // EDUBRIDGE_SMART_CAMPUS_PATCH1_PAGE
+
 
 // Auth / common
 import Login from "./components/Login";
@@ -28,6 +30,7 @@ import Sessions from "./pages/Sessions";
 import Subjects from "./pages/Subjects";
 import Student from "./pages/Students";
 import StudentIdCards from "./pages/StudentIdCards";
+import EmployeeIdCards from "./pages/EmployeeIdCards";
 import BulkPromotion from "./pages/Students/BulkPromotion";
 import BulkConcession from "./pages/Students/BulkConcession";
 import PromotionHistory from "./pages/Students/PromotionHistory";
@@ -135,6 +138,7 @@ import DailyReadiness from "./pages/DailyReadiness";
 import LostFound from "./pages/LostFound";
 import TeacherPerformance from "./pages/TeacherPerformance";
 import SchoolCommandCenter from "./pages/SchoolCommandCenter";
+import PrincipalAcademicIntelligence from "./pages/PrincipalAcademicIntelligence"; // PATCH5_ACADEMIC_INTELLIGENCE
 import ParentConsents from "./pages/ParentConsents";
 import UnifiedActionInbox from "./pages/UnifiedActionInbox";
 import SchoolAiAssistant from "./pages/SchoolAiAssistant"; // SCHOOL_AI_IMPORT_V12
@@ -167,6 +171,8 @@ import RollNumberManagement from "./pages/RollNumberManagement";
 import MarksEntry from "./pages/MarksEntry";
 import MarksAccessManagement from "./pages/MarksAccessManagement";
 import MonthlyAttendanceRegister from "./pages/MonthlyAttendanceRegister";
+import WorkingDaysReport from "./pages/WorkingDaysReport";
+import HpeActivityRegister from "./pages/HpeActivityRegister";
 import ReportCardHealthEntry from "./pages/ReportCardHealthEntry";
 import ReportBuilder from "./pages/ReportBuilder";
 import ClasswiseResultSummary from "./pages/ClasswiseResultSummary";
@@ -181,6 +187,9 @@ import CoScholasticEntry from "./pages/CoScholasticEntry";
 import ReportCardFormats from "./pages/ReportCardFormats";
 import AssignReportCardFormat from "./pages/AssignReportCardFormat";
 import ReportCardGenerator from "./pages/ReportCardGenerator";
+import StudentPerformanceAnalytics from "./pages/StudentPerformanceAnalytics";
+import ClassPerformanceAnalytics from "./pages/ClassPerformanceAnalytics";
+import TeacherPerformanceAnalytics from "./pages/TeacherPerformanceAnalytics";
 import ReportCardSubjectOrder from "./pages/ReportCardSubjectOrder";
 import ReportCardTemplateStudio from "./pages/ReportCardTemplateStudio";
 import ReportCardVisualDesigner from "./pages/ReportCardVisualDesigner";
@@ -197,6 +206,7 @@ import CoordinatorDigitalDiaryMonitor from "./pages/CoordinatorDigitalDiaryMonit
 import PTMManagement from "./pages/PTMManagement";
 import AccountsDashboard from "./components/AccountsDashboard";
 import TransportSummary from "./pages/TransportSummary";
+import TransportFeeCollection from "./pages/TransportFeeCollection";
 import UserTracking from "./pages/UserTracking";
 import Houses from "./pages/Houses";
 import StudentFeeReport from "./pages/StudentFeeReport";
@@ -217,6 +227,8 @@ import FeeCertificates from "./pages/FeeCertificates";
 import useActiveStudent from "./hooks/useActiveStudent";
 
 import StudentTotalDueReport from "./pages/StudentTotalDueReport";
+import FeeInsights from "./pages/FeeInsights";
+import CollectionOutlookReport from "./pages/CollectionOutlookReport";
 import DirectPayPage from "./pages/DirectPayPage";
 import PaymentSuccessPage from "./pages/PaymentSuccessPage";
 import GatePass from "./pages/GatePass";
@@ -251,6 +263,7 @@ import AIChatBox from "./components/AIChatBox";
 
 import SyllabusTeacherAssignment from "./pages/SyllabusTeacherAssignment";
 import SyllabusBreakdownCRUD from "./pages/SyllabusBreakdownCRUD";
+import SyllabusTracker from "./pages/SyllabusTracker";
 import AdmissionSyllabusAssignee from "./pages/AdmissionSyllabusAssignee";
 import AdmissionSyllabusCRUD from "./pages/AdmissionSyllabusCRUD";
 
@@ -529,11 +542,21 @@ function App() {
         {/* Protected App w/ Layout (TopBar + Sidebar) */}
         <Route element={<AppLayout key={activeAdmission} />}>
           <Route path="/dashboard" element={<RoleAwareDashboard />} />
+          <Route path="/website-manager" element={<WebsiteManager />} />
+          <Route path="/hpe" element={<HpeActivityRegister />} />
           <Route
             path="/command-center"
             element={
               <RequireRole roles={["principal", "admin", "superadmin", "super_admin", "academic_coordinator", "coordinator", "hr"]}>
                 <SchoolCommandCenter />
+              </RequireRole>
+            }
+          />
+          <Route
+            path="/academic-intelligence"
+            element={
+              <RequireRole roles={["principal", "admin", "superadmin", "super_admin", "academic_coordinator", "coordinator"]}>
+                <PrincipalAcademicIntelligence />
               </RequireRole>
             }
           />
@@ -1097,14 +1120,49 @@ function App() {
           
           <Route path="/opening-balances" element={<OpeningBalances />} />
           <Route path="/reports/day-wise" element={<DayWiseReport />} />
+          <Route
+            path="/reports/fee-insights"
+            element={
+              <RequireRole roles={["accounts", "admin", "superadmin"]}>
+                <FeeInsights />
+              </RequireRole>
+            }
+          />
+
           <Route path="/reports/student/:admissionNumber" element={<StudentFeeReport />} />
           <Route path="/reports/day-wise-category" element={<DayWiseCategoryReports />} />
           <Route path="/reports/school-fee-summary" element={<SchoolFeeSummary />} />
           <Route path="/reports/concession" element={<ConcessionReport />} />
           <Route path="/reports/van-fee" element={<VanFeeDetailedReport />} />
-          <Route path="/reports/transport-summary" element={<TransportSummary />} />
+          <Route
+            path="/reports/transport-summary"
+            element={
+              <RequirePermission
+                permissions={["transport_fee_view"]}
+                fallbackRoles={["admin", "superadmin", "accounts", "account", "accountant"]}
+              >
+                <TransportSummary />
+              </RequirePermission>
+            }
+          />
+          <Route
+            path="/transport-fee-collection"
+            element={
+              <RequirePermission
+                permissions={["transport_fee_collect"]}
+                fallbackRoles={["admin", "superadmin", "accounts", "account", "accountant"]}
+              >
+                <TransportFeeCollection />
+              </RequirePermission>
+            }
+          />
 
           {/* ✅ Student Total Due Report */}
+          <Route path="/reports/collection-outlook" element={
+            <RequireRole roles={["accounts", "admin", "superadmin"]}>
+              <CollectionOutlookReport />
+            </RequireRole>
+          } />
           <Route
             path="/reports/student-total-due"
             element={
@@ -1365,6 +1423,7 @@ function App() {
           />
 
           <Route path="/employees" element={<EmployeeManagement />} />
+          <Route path="/employee-id-cards" element={<RequireRole roles={["hr", "superadmin"]}><EmployeeIdCards /></RequireRole>} />
           <Route path="/employee-user-accounts" element={<EmployeeUserAccounts />} />
 
           {/* Leave */}
@@ -1657,10 +1716,15 @@ function App() {
           />
           <Route path="/leave-requests" element={<TeacherLeaveRequests />} />
           <Route path="/attendance-summary" element={<AttendanceSummary />} />
+          <Route path="/class-working-days" element={
+            <RequireRole roles={["academic_coordinator", "coordinator", "principal", "admin", "superadmin", "super_admin", "teacher"]}>
+              <WorkingDaysReport />
+            </RequireRole>
+          } />
           <Route
             path="/monthly-attendance-register"
             element={
-              <RequireRole roles={["academic_coordinator", "coordinator", "principal", "admin", "superadmin", "super_admin"]}>
+              <RequireRole roles={["academic_coordinator", "coordinator", "principal", "admin", "superadmin", "super_admin", "teacher"]}>
                 <MonthlyAttendanceRegister />
               </RequireRole>
             }
@@ -1787,6 +1851,9 @@ function App() {
           <Route path="/report-card-designer" element={<ReportCardVisualDesigner />} />
           <Route path="/report-card-subject-order" element={<ReportCardSubjectOrder />} />
           <Route path="/report-card-generator" element={<ReportCardGenerator />} />
+          <Route path="/student-performance-analytics" element={<StudentPerformanceAnalytics />} />
+<Route path="/class-performance-analytics" element={<ClassPerformanceAnalytics />} />
+          <Route path="/teacher-performance-analytics" element={<TeacherPerformanceAnalytics />} />
           <Route path="/academic-years" element={<AcademicYearManagement />} />
 
           {/* Transport (older page) */}
@@ -1881,7 +1948,7 @@ function App() {
           <Route
             path="/fee-certificates"
             element={
-              <RequireRole roles={["admin", "superadmin"]}>
+              <RequireRole roles={["admin", "superadmin", "accounts", "account", "accountant"]}>
                 <FeeCertificates />
               </RequireRole>
             }
@@ -2006,6 +2073,15 @@ function App() {
                 roles={["teacher", "academic_coordinator", "admin", "superadmin", "principal", "coordinator"]}
               >
                 <SyllabusBreakdownCRUD />
+              </RequireRole>
+            }
+          />
+
+          <Route
+            path="/syllabus-tracker"
+            element={
+              <RequireRole roles={["academic_coordinator", "coordinator", "admin", "superadmin", "principal"]}>
+                <SyllabusTracker />
               </RequireRole>
             }
           />

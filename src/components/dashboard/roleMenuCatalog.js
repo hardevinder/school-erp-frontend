@@ -71,6 +71,8 @@ export const TEACHER_DASHBOARD_MENUS = [
 
   menu("teacher-mark-attendance", "Mark Attendance", "bi-check2-square", "/mark-attendance", "Daily Work", { description: "Mark or update attendance for your class." }),
   menu("teacher-bulk-attendance", "Bulk Attendance Upload", "bi-upload", "/attendance-entry", "Daily Work", { description: "Upload attendance in bulk for faster entry." }),
+  menu("teacher-working-days", "Class Working Days", "bi-calendar3", "/class-working-days", "Daily Work", { teacherOnly: true, description: "Working days, holidays and marking sources for your assigned classes." }),
+  menu("teacher-monthly-attendance", "Monthly Attendance", "bi-calendar2-check", "/monthly-attendance-register", "Daily Work", { teacherOnly: true, description: "View and export monthly attendance for your assigned class and section." }),
   menu("teacher-attendance-calendar", "Attendance Calendar", "bi-calendar2-check", "/attendance-calendar", "Daily Work", { description: "Review class attendance in calendar view." }),
   menu("teacher-timetable", "Timetable", "bi-table", "/teacher-timetable-display", "Daily Work", { description: "Your periods, subjects and daily teaching schedule." }),
   menu("teacher-substitutions", "My Substitutions", "bi-arrow-repeat", "/combined-teacher-substitution", "Daily Work", { description: "Covering and freed periods with substitutions." }),
